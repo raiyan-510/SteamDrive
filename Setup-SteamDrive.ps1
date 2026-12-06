@@ -168,23 +168,37 @@ function Start-ArtworkPreload($Games) {
         $script:ArtworkPool.Open()
         $script:ArtworkTasks=New-Object 'System.Collections.Generic.List[object]'
     }
+    if ($script:SixelAvailable) { try { Initialize-SixelRenderer } catch { $script:SixelAvailable=$false } }
     foreach ($game in $Games) {
         $path=Get-ArtworkPath $game.AppId
-        if ((Test-Path -LiteralPath $path) -or ($script:ArtworkTasks | Where-Object {$_.AppId -eq $game.AppId})) { continue }
+        $sixelPath=$path+'.sixel'
+        $hasImage=Test-Path -LiteralPath $path
+        $hasSixel=Test-Path -LiteralPath $sixelPath
+        if (($hasImage -and (!$script:SixelAvailable -or $hasSixel)) -or ($script:ArtworkTasks | Where-Object {$_.AppId -eq $game.AppId})) { continue }
         $ps=[PowerShell]::Create()
         $ps.RunspacePool=$script:ArtworkPool
         [void]$ps.AddScript({
-            param($id,$target)
+            param($id,$target,$makeSixel)
             $tmp=$target+'.download'
             try {
-                Invoke-WebRequest -Uri ('https://cdn.akamai.steamstatic.com/steam/apps/'+$id+'/header.jpg') -OutFile $tmp -UseBasicParsing -TimeoutSec 15
-                if ((Test-Path -LiteralPath $tmp) -and (Get-Item -LiteralPath $tmp).Length -gt 1024) {
-                    Move-Item -LiteralPath $tmp -Destination $target -Force
-                } elseif (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
+                if (!(Test-Path -LiteralPath $target)) {
+                    Invoke-WebRequest -Uri ('https://cdn.akamai.steamstatic.com/steam/apps/'+$id+'/header.jpg') -OutFile $tmp -UseBasicParsing -TimeoutSec 15
+                    if ((Test-Path -LiteralPath $tmp) -and (Get-Item -LiteralPath $tmp).Length -gt 1024) {
+                        Move-Item -LiteralPath $tmp -Destination $target -Force
+                    } elseif (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
+                }
+                if ($makeSixel -and (Test-Path -LiteralPath $target) -and !(Test-Path -LiteralPath ($target+'.sixel'))) {
+                    try {
+                        [byte[]]$payload=[SDSixel]::Encode($target,460,300)
+                        $sixelTmp=$target+'.sixel.download'
+                        [IO.File]::WriteAllBytes($sixelTmp,$payload)
+                        Move-Item -LiteralPath $sixelTmp -Destination ($target+'.sixel') -Force
+                    } catch {}
+                }
             } catch {
                 if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
             }
-        }).AddArgument([string]$game.AppId).AddArgument($path)
+        }).AddArgument([string]$game.AppId).AddArgument($path).AddArgument([bool]$script:SixelAvailable)
         $handle=$ps.BeginInvoke()
         $script:ArtworkTasks.Add([pscustomobject]@{AppId=[string]$game.AppId;PowerShell=$ps;Handle=$handle})|Out-Null
     }
@@ -201,12 +215,11 @@ function Update-ArtworkTasks {
     }
 }
 function Show-Artwork([string]$AppId,[int]$X,[int]$Y,[int]$MaxWidth,[int]$MaxHeight) {
-    $file=Get-ArtworkPath $AppId
+    $file=(Get-ArtworkPath $AppId)+'.sixel'
     if (!(Test-Path -LiteralPath $file) -or !$script:SixelAvailable) { return $false }
     try {
-        Initialize-SixelRenderer
         [Console]::SetCursorPosition($X,$Y)
-        [byte[]]$payload=[SDSixel]::Encode($file,$MaxWidth,$MaxHeight)
+        [byte[]]$payload=[IO.File]::ReadAllBytes($file)
         $stream=[Console]::OpenStandardOutput()
         $stream.Write($payload,0,$payload.Length)
         $stream.Flush()
@@ -222,6 +235,7 @@ function Start-GameLauncher {
     $script:SixelAvailable=Test-SixelSupport
     Start-ArtworkPreload $games
     $oldSelected=-1;$lastWidth=0;$lastHeight=0;$artWasShown=$false;$lastArtApp=''
+    $lastPending=-1;$cacheCount=0
     $esc=[char]27
     try {
         [Console]::CursorVisible=$false
@@ -301,9 +315,12 @@ function Start-GameLauncher {
                 }
             }
             $pending=if ($script:ArtworkTasks) {$script:ArtworkTasks.Count} else {0}
-            $cacheCount=0
-            if ($games.Count) {foreach ($gme in $games) {if (Test-Path -LiteralPath (Get-ArtworkPath $gme.AppId)) {$cacheCount++}}}
-            $statusText=if ($pending -gt 0) {"Artwork cache: $cacheCount/$($games.Count) | $pending downloads queued/running"} else {"Artwork cache: $cacheCount/$($games.Count) | Ready"}
+            if ($pending -ne $lastPending) {
+                $cacheCount=0
+                foreach ($gme in $games) {if (Test-Path -LiteralPath (Get-ArtworkPath $gme.AppId)) {$cacheCount++}}
+                $lastPending=$pending
+            }
+            $statusText=if ($pending -gt 0) {"Artwork cache: $cacheCount/$($games.Count) | $pending tasks running"} else {"Artwork cache: $cacheCount/$($games.Count) | Ready"}
             Write-PlainAt 2 ($height-1) $statusText ($width-4)
             if ([Console]::KeyAvailable) {
                 $key=[Console]::ReadKey($true)
