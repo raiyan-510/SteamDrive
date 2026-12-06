@@ -1,673 +1,150 @@
-# ============================================================
-# STEAM USB GAME LAUNCHER
-# Standalone installer + USB launcher
-# Windows PowerShell 5.1+
-# ============================================================
+#requires -Version 5.1
+<#
+SteamDrive 1.1. Single-file Windows PowerShell 5.1 installer and USB launcher.
+Use the published bootstrap to save this script to TEMP before invoking it.
+No USB formatting, repartitioning, or deletion of unrelated files.
+#>
+[CmdletBinding()]
+param([ValidateSet('Install','Launch')][string]$Mode='Install')
+$ErrorActionPreference='Stop'
+$AppFolder='SteamUSBLauncher';$AppScript='SteamUSBLauncher.ps1';$MarkerFile='device.json';$AppVersion='1.1.0'
+$PSExe=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$StateDir=Join-Path $env:LOCALAPPDATA 'SteamDrive';$LogFile=Join-Path $StateDir 'watcher.log'
 
-param(
-    [ValidateSet("Install", "Launch")]
-    [string]$Mode = "Install"
-)
-
-$ErrorActionPreference = "Stop"
-$AppFolder = "SteamUSBLauncher"
-$AppScript = "SteamUSBLauncher.ps1"
-$MarkerFile = "device.id"
-$AppVersion = "1.0.0"
-
-$PSExe = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-
-# ============================================================
-# UTILITIES
-# ============================================================
-
-function Write-Header {
-    param([string]$Subtitle)
-
-    Clear-Host
-    Write-Host ""
-    Write-Host "  ======================================================" -ForegroundColor DarkRed
-    Write-Host "                 STEAM USB GAME LAUNCHER" -ForegroundColor Red
-    Write-Host "  ======================================================" -ForegroundColor DarkRed
-    Write-Host "                   $Subtitle" -ForegroundColor Gray
-    Write-Host ""
-}
-
-function Get-VdfValue {
-    param(
-        [string]$Content,
-        [string]$Key
-    )
-
-    $pattern = '"' + [regex]::Escape($Key) + '"\s*"([^"]*)"'
-    $match = [regex]::Match($Content, $pattern)
-
-    if ($match.Success) {
-        return $match.Groups[1].Value
-    }
-
-    return $null
-}
-
-# ============================================================
-# STEAM DISCOVERY
-# ============================================================
+function Write-Log([string]$Message) {try {if (!(Test-Path $StateDir)) {New-Item -ItemType Directory -Path $StateDir -Force|Out-Null};Add-Content -LiteralPath $LogFile -Value ("[{0}] {1}" -f (Get-Date -Format s),$Message)} catch {}}
+function Get-VdfValue([string]$Text,[string]$Key) {$m=[regex]::Match($Text,('"'+[regex]::Escape($Key)+'"\s*"([^"]*)"'));if ($m.Success) {return $m.Groups[1].Value};return $null}
 
 function Get-SteamLibraries {
-
-    $roots = @(
-        "C:\Program Files (x86)\Steam",
-        "C:\Program Files\Steam"
-    )
-
-    $registryPaths = @(
-        "HKCU:\Software\Valve\Steam",
-        "HKLM:\SOFTWARE\WOW6432Node\Valve\Steam",
-        "HKLM:\SOFTWARE\Valve\Steam"
-    )
-
-    foreach ($registryPath in $registryPaths) {
+    $roots=@((Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Steam'),(Join-Path $env:ProgramFiles 'Steam'),(Join-Path $env:LOCALAPPDATA 'Programs\Steam'))
+    foreach ($rp in @('HKCU:\Software\Valve\Steam','HKLM:\SOFTWARE\WOW6432Node\Valve\Steam','HKLM:\SOFTWARE\Valve\Steam')) {try {$p=Get-ItemProperty -LiteralPath $rp -ErrorAction Stop;$roots+=@($p.SteamPath,$p.InstallPath)} catch {}}
+    $libs=New-Object 'System.Collections.Generic.List[string]'
+    foreach ($root in ($roots|Where-Object {$_}|Select-Object -Unique)) {
+        $root=$root.Replace('/','\');if (!(Test-Path -LiteralPath $root)) {continue};$root=[IO.Path]::GetFullPath($root)
+        if (!$libs.Contains($root)) {$libs.Add($root)}
+        $vdf=Join-Path $root 'steamapps\libraryfolders.vdf';if (!(Test-Path $vdf)) {continue}
         try {
-            $registry = Get-ItemProperty -Path $registryPath -ErrorAction Stop
-
-            if ($registry.SteamPath) {
-                $roots += $registry.SteamPath.Replace("/", "\")
-            }
-
-            if ($registry.InstallPath) {
-                $roots += $registry.InstallPath.Replace("/", "\")
-            }
-        }
-        catch {}
+            $txt=Get-Content -LiteralPath $vdf -Raw
+            foreach ($m in [regex]::Matches($txt,'"path"\s*"((?:[^"\\]|\\.)*)"')) {$p=$m.Groups[1].Value -replace '\\\\','\';if ((Test-Path -LiteralPath $p) -and !$libs.Contains([IO.Path]::GetFullPath($p))) {$libs.Add([IO.Path]::GetFullPath($p))}}
+            foreach ($m in [regex]::Matches($txt,'"\d+"\s*"([A-Za-z]:\\\\[^"]+)"')) {$p=$m.Groups[1].Value -replace '\\\\','\';if ((Test-Path -LiteralPath $p) -and !$libs.Contains([IO.Path]::GetFullPath($p))) {$libs.Add([IO.Path]::GetFullPath($p))}}
+        } catch {Write-Log ('VDF read: '+$_.Exception.Message)}
     }
-
-    $libraries = @{}
-
-    foreach ($root in ($roots | Select-Object -Unique)) {
-
-        if (-not (Test-Path $root)) {
-            continue
-        }
-
-        $libraries[$root] = $true
-
-        $vdf = Join-Path $root "steamapps\libraryfolders.vdf"
-
-        if (Test-Path $vdf) {
-
-            try {
-                $content = Get-Content -LiteralPath $vdf -Raw
-
-                foreach ($match in [regex]::Matches(
-                    $content,
-                    '"path"\s*"([^"]+)"'
-                )) {
-                    $libraryPath = $match.Groups[1].Value.Replace('\\', '\')
-
-                    if (Test-Path $libraryPath) {
-                        $libraries[$libraryPath] = $true
-                    }
-                }
-            }
-            catch {}
-        }
-    }
-
-    return @($libraries.Keys)
+    return @($libs)
 }
-
 function Get-SteamGames {
-
-    $libraries = Get-SteamLibraries
-    $found = @{}
-
-    foreach ($library in $libraries) {
-
-        $steamApps = Join-Path $library "steamapps"
-
-        if (-not (Test-Path $steamApps)) {
-            continue
-        }
-
-        $manifests = Get-ChildItem -LiteralPath $steamApps -Filter "appmanifest_*.acf" -File -ErrorAction SilentlyContinue
-
-        foreach ($manifest in $manifests) {
-
-            try {
-                $content = Get-Content -LiteralPath $manifest.FullName -Raw
-
-                $appId = Get-VdfValue $content "appid"
-                $name = Get-VdfValue $content "name"
-
-                if (-not $appId -or $appId -notmatch '^\d+$') {
-                    continue
-                }
-
-                if (-not $name) {
-                    if ($appId -eq "431960") {
-                        $name = "Wallpaper Engine"
-                    }
-                    else {
-                        $name = "App $appId"
-                    }
-                }
-
-                if ($name -eq "Steamworks Common Redistributables") {
-                    continue
-                }
-
-                $found[$appId] = [PSCustomObject]@{
-                    Name   = $name
-                    AppId  = $appId
-                    Folder = $library
-                }
-            }
-            catch {}
+    $found=@{}
+    foreach ($lib in (Get-SteamLibraries)) {
+        $apps=Join-Path $lib 'steamapps';if (!(Test-Path $apps)) {continue}
+        foreach ($f in (Get-ChildItem -LiteralPath $apps -Filter 'appmanifest_*.acf' -File -ErrorAction SilentlyContinue)) {
+            try {$txt=Get-Content -LiteralPath $f.FullName -Raw;$id=Get-VdfValue $txt 'appid';$name=Get-VdfValue $txt 'name';if (!$id -or $id -notmatch '^\d+$' -or $name -eq 'Steamworks Common Redistributables') {continue};if (!$name) {$name='App '+$id};if (!$found.ContainsKey($id)) {$found[$id]=[pscustomobject]@{Name=$name;AppId=$id;Library=$lib}}} catch {Write-Log ('Manifest read: '+$f.Name)}
         }
     }
-
-    return @(
-        $found.Values |
-        Sort-Object Name
-    )
+    return @($found.Values|Sort-Object Name)
 }
-
-# ============================================================
-# GAME SELECTOR
-# ============================================================
-
-function Start-GameLauncher {
-
-    $games = @(Get-SteamGames)
-    $selected = 0
-    $scroll = 0
-    $status = "Ready."
-    $running = $true
-
+function Enable-VT {
     try {
-        [Console]::CursorVisible = $false
-
-        while ($running) {
-
-            [Console]::Clear()
-
-            Write-Host ""
-            Write-Host "  ======================================================" -ForegroundColor DarkRed
-            Write-Host "                   STEAM GAME LAUNCHER" -ForegroundColor Red
-            Write-Host "  ======================================================" -ForegroundColor DarkRed
-            Write-Host ""
-            Write-Host "  BOSGAME / USB EDITION" -ForegroundColor Cyan
-            Write-Host "  Installed games discovered from Steam libraries." -ForegroundColor DarkGray
-            Write-Host ""
-            Write-Host "  GAMES FOUND: $($games.Count)" -ForegroundColor Yellow
-            Write-Host "  ------------------------------------------------------" -ForegroundColor DarkRed
-
-            $visible = [Math]::Max(5, [Console]::WindowHeight - 14)
-
-            if ($selected -lt $scroll) {
-                $scroll = $selected
-            }
-
-            if ($selected -ge ($scroll + $visible)) {
-                $scroll = $selected - $visible + 1
-            }
-
-            if ($games.Count -eq 0) {
-                Write-Host ""
-                Write-Host "  No installed Steam games found." -ForegroundColor Gray
-                Write-Host "  Check your Steam installation and libraries." -ForegroundColor DarkGray
-            }
-            else {
-
-                $end = [Math]::Min($games.Count, $scroll + $visible)
-
-                for ($i = $scroll; $i -lt $end; $i++) {
-
-                    $game = $games[$i]
-
-                    if ($i -eq $selected) {
-                        Write-Host ("  > " + $game.Name) -ForegroundColor White
-                    }
-                    else {
-                        Write-Host ("    " + $game.Name) -ForegroundColor Gray
-                    }
-                }
-            }
-
-            Write-Host ""
-            Write-Host "  ------------------------------------------------------" -ForegroundColor DarkRed
-
-            if ($games.Count -gt 0) {
-                Write-Host "  SELECTED: $($games[$selected].Name)" -ForegroundColor Cyan
-                Write-Host "  APP ID:   $($games[$selected].AppId)" -ForegroundColor DarkGray
-            }
-
-            Write-Host ""
-            Write-Host "  UP/DOWN  Navigate     ENTER  Launch" -ForegroundColor Yellow
-            Write-Host "  R        Refresh      Q      Exit" -ForegroundColor Yellow
-            Write-Host ""
-            Write-Host "  $status" -ForegroundColor DarkGray
-
-            $key = [Console]::ReadKey($true)
-
-            switch ($key.Key) {
-
-                "UpArrow" {
-                    if ($selected -gt 0) {
-                        $selected--
-                    }
-                }
-
-                "DownArrow" {
-                    if ($selected -lt ($games.Count - 1)) {
-                        $selected++
-                    }
-                }
-
-                "Enter" {
-                    if ($games.Count -gt 0) {
-
-                        $game = $games[$selected]
-
-                        try {
-                            Start-Process -FilePath "steam://run/$($game.AppId)" -ErrorAction Stop
-                            $status = "Launching $($game.Name)..."
-                        }
-                        catch {
-                            $status = "Could not launch Steam: $($_.Exception.Message)"
-                        }
-                    }
-                }
-
-                "R" {
-                    $games = @(Get-SteamGames)
-                    $selected = 0
-                    $scroll = 0
-                    $status = "Steam library scan completed."
-                }
-
-                "Q" {
-                    $running = $false
-                }
-
-                "Escape" {
-                    $running = $false
-                }
-            }
-        }
-    }
-    finally {
-        [Console]::CursorVisible = $true
-        Clear-Host
-    }
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class SDConsole {
+ [DllImport("kernel32.dll",SetLastError=true)] public static extern IntPtr GetStdHandle(int n);
+ [DllImport("kernel32.dll",SetLastError=true)] public static extern bool GetConsoleMode(IntPtr h,out uint m);
+ [DllImport("kernel32.dll",SetLastError=true)] public static extern bool SetConsoleMode(IntPtr h,uint m);
 }
-
-# ============================================================
-# USB WATCHER GENERATOR
-# The watcher is embedded in the Windows Startup shortcut.
-# No separate watcher PS1 is distributed or generated.
-# ============================================================
-
-function New-USBWatcher {
-
-    param(
-        [string]$DeviceId
-    )
-
-    $watcher = @'
-$ErrorActionPreference = "SilentlyContinue"
-
-$targetId = "__DEVICE_ID__"
-$wasPresent = $false
-
+'@ -ErrorAction SilentlyContinue
+        $h=[SDConsole]::GetStdHandle(-11);[uint32]$m=0;if ([SDConsole]::GetConsoleMode($h,[ref]$m)) {return [SDConsole]::SetConsoleMode($h,($m -bor 4))}
+    } catch {};return $false
+}
+function Show-Artwork([string]$AppId,[int]$MaxWidth,[int]$MaxHeight) {
+    if ($MaxWidth -lt 12 -or $MaxHeight -lt 4) {return}
+    $cache=Join-Path $PSScriptRoot 'artwork';if (!(Test-Path $cache)) {New-Item -ItemType Directory -Path $cache -Force|Out-Null};$file=Join-Path $cache ($AppId+'.jpg')
+    if (!(Test-Path $file)) {try {Invoke-WebRequest -Uri ('https://cdn.akamai.steamstatic.com/steam/apps/'+$AppId+'/header.jpg') -OutFile $file -UseBasicParsing -TimeoutSec 8;if ((Get-Item $file).Length -lt 1024) {Remove-Item $file -Force;return}} catch {if (Test-Path $file) {Remove-Item $file -Force};return}}
+    if (!(Enable-VT)) {return}
+    try {
+        Add-Type -AssemblyName System.Drawing;$src=[Drawing.Bitmap]::FromFile($file)
+        try {
+            $scale=[Math]::Min(($MaxWidth/[double]$src.Width),(($MaxHeight*2)/[double]$src.Height));$w=[Math]::Max(1,[int]($src.Width*$scale));$h=[Math]::Max(2,[int]($src.Height*$scale));if ($h%2) {$h--}
+            $dst=New-Object Drawing.Bitmap($w,$h);$g=[Drawing.Graphics]::FromImage($dst)
+            try {$g.InterpolationMode=[Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic;$g.DrawImage($src,0,0,$w,$h)} finally {$g.Dispose()}
+            try {for ($y=0;$y -lt $h;$y+=2) {$line='';for ($x=0;$x -lt $w;$x++) {$a=$dst.GetPixel($x,$y);$b=$dst.GetPixel($x,[Math]::Min($y+1,$h-1));$e=[char]27;$line+=($e+'[38;2;'+$a.R+';'+$a.G+';'+$a.B+'m'+$e+'[48;2;'+$b.R+';'+$b.G+';'+$b.B+'m▀')};Write-Host ($line+([char]27)+'[0m')}} finally {$dst.Dispose()}
+        } finally {$src.Dispose()}
+    } catch {Write-Log ('Artwork: '+$_.Exception.Message)}
+}
+function Start-GameLauncher {
+    $games=@(Get-SteamGames);$selected=0;$status='Ready. Artwork downloads on first selection.'
+    try {
+        [Console]::CursorVisible=$false
+        while ($true) {
+            [Console]::Clear();$width=[Math]::Max(40,[Console]::WindowWidth);$height=[Math]::Max(16,[Console]::WindowHeight)
+            Write-Host '';Write-Host '  ================================================================' -ForegroundColor DarkRed;Write-Host '                         STEAMDRIVE' -ForegroundColor Red;Write-Host '  ================================================================' -ForegroundColor DarkRed
+            Write-Host ('  INSTALLED GAMES: '+$games.Count) -ForegroundColor Cyan;Write-Host ''
+            if (!$games.Count) {Write-Host '  No installed Steam games found.' -ForegroundColor Yellow}
+            else {
+                $listWidth=[Math]::Min(42,[Math]::Max(24,[int]($width*.42)));$visible=[Math]::Max(4,$height-14);$start=[Math]::Max(0,[Math]::Min($selected-[int]($visible/2),$games.Count-$visible));$end=[Math]::Min($games.Count,$start+$visible)
+                for ($i=$start;$i -lt $end;$i++) {$label=$games[$i].Name;if ($label.Length -gt $listWidth-8) {$label=$label.Substring(0,$listWidth-11)+'...'};if ($i -eq $selected) {Write-Host ('  > '+$label) -ForegroundColor Black -BackgroundColor Cyan} else {Write-Host ('    '+$label) -ForegroundColor Gray}}
+                Write-Host '';Write-Host ('  SELECTED: '+$games[$selected].Name) -ForegroundColor Cyan;Write-Host ('  APP ID:   '+$games[$selected].AppId) -ForegroundColor DarkGray;Write-Host ''
+                Show-Artwork -AppId $games[$selected].AppId -MaxWidth ([Math]::Max(12,$width-$listWidth-8)) -MaxHeight ([Math]::Max(4,[int](($height-13)*.55)))
+            }
+            Write-Host '';Write-Host '  UP/DOWN Navigate   ENTER Launch   R Refresh   Q/Esc Exit' -ForegroundColor Yellow;Write-Host ('  '+$status) -ForegroundColor DarkGray
+            $key=[Console]::ReadKey($true)
+            switch ($key.Key) {'UpArrow' {if ($selected -gt 0) {$selected--}} 'DownArrow' {if ($selected -lt $games.Count-1) {$selected++}} 'R' {$games=@(Get-SteamGames);$selected=0;$status='Steam libraries refreshed.'} 'Enter' {if ($games.Count) {try {Start-Process -FilePath ('steam://run/'+$games[$selected].AppId) -ErrorAction Stop;$status='Launch requested: '+$games[$selected].Name} catch {$status='Launch failed: '+$_.Exception.Message}}} 'Q' {return} 'Escape' {return}}
+        }
+    } finally {[Console]::CursorVisible=$true;Clear-Host}
+}
+function Get-VolumeIdentity([string]$Letter) {
+    $v=Get-Volume -DriveLetter $Letter -ErrorAction Stop;$p=Get-Partition -DriveLetter $Letter -ErrorAction Stop;$d=Get-Disk -Number $p.DiskNumber -ErrorAction Stop
+    [pscustomobject]@{VolumeSerial=([string]$v.UniqueId+'|'+[string]$v.FileSystemLabel+'|'+[string]$v.Size);DiskSerial=[string]$d.SerialNumber;DiskUniqueId=[string]$d.UniqueId}
+}
+function New-USBWatcher([string]$DeviceId,[string]$VolumeSerial,[string]$DiskSerial,[string]$DiskUniqueId) {
+    $code=@'
+$ErrorActionPreference='SilentlyContinue'
+$id='__ID__';$volId='__VOL__';$serial='__SER__';$unique='__UNIQUE__'
+$logDir=Join-Path $env:LOCALAPPDATA 'SteamDrive';$log=Join-Path $logDir 'watcher.log';if (!(Test-Path $logDir)) {New-Item -ItemType Directory -Path $logDir -Force|Out-Null}
+function Log($m) {try {Add-Content -LiteralPath $log -Value ("[{0}] {1}" -f (Get-Date -Format s),$m)} catch {}}
+$mutex=New-Object Threading.Mutex($false,('Local\SteamDrive_'+$id.Replace('-','')));$owned=$false;try {$owned=$mutex.WaitOne(0)} catch {};if (!$owned) {exit}
+$present=$false;Log 'Watcher started.'
 while ($true) {
-
-    $matchedRoot = $null
-
-    $volumes = Get-CimInstance Win32_LogicalDisk
-
-    foreach ($volume in $volumes) {
-
-        if ($volume.DriveType -notin 2, 3) {
-            continue
-        }
-
-        $root = "$($volume.DeviceID)\SteamUSBLauncher"
-        $marker = Join-Path $root "device.id"
-        $script = Join-Path $root "SteamUSBLauncher.ps1"
-
-        if ((Test-Path $marker) -and (Test-Path $script)) {
-
-            $storedId = (Get-Content -LiteralPath $marker -Raw).Trim()
-
-            if ($storedId -eq $targetId) {
-                $matchedRoot = $root
-                break
-            }
-        }
-    }
-
-    if ($matchedRoot -and -not $wasPresent) {
-
-        $scriptPath = Join-Path $matchedRoot "SteamUSBLauncher.ps1"
-
-        $launchCommand = "& '" + $scriptPath.Replace("'", "''") + "' -Mode Launch"
-
-        $encoded = [Convert]::ToBase64String(
-            [Text.Encoding]::Unicode.GetBytes($launchCommand)
-        )
-
-        $wt = Get-Command wt.exe -ErrorAction SilentlyContinue
-
-        if ($wt) {
-
-            try {
-
-                $wtPath = $wt.Source
-
-                if (-not $wtPath) {
-                    $wtPath = $wt.Definition
-                }
-
-                $arguments = '-w new --fullscreen --title "STEAM GAME LAUNCHER" powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -EncodedCommand ' + $encoded
-
-                Start-Process -FilePath $wtPath -ArgumentList $arguments -ErrorAction Stop
-            }
-            catch {
-
-                Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList "-NoLogo -NoProfile -ExecutionPolicy Bypass -EncodedCommand $encoded" -WindowStyle Maximized
-            }
-        }
-        else {
-
-            Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList "-NoLogo -NoProfile -ExecutionPolicy Bypass -EncodedCommand $encoded" -WindowStyle Maximized
-        }
-
-        $wasPresent = $true
-    }
-    elseif (-not $matchedRoot) {
-
-        $wasPresent = $false
-    }
-
-    Start-Sleep -Milliseconds 700
+ $found=$null
+ try {
+  foreach ($v in (Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=2')) {
+   $root=$v.DeviceID+'\SteamUSBLauncher';$mark=Join-Path $root 'device.json';$script=Join-Path $root 'SteamUSBLauncher.ps1';if (!(Test-Path $mark) -or !(Test-Path $script)) {continue}
+   $cfg=Get-Content -LiteralPath $mark -Raw|ConvertFrom-Json;if ($cfg.DeviceId -ne $id -or $cfg.VolumeSerial -ne $volId) {continue}
+   $p=Get-Partition -DriveLetter $v.DeviceID.Substring(0,1) -ErrorAction SilentlyContinue;if (!$p) {continue};$d=Get-Disk -Number $p.DiskNumber -ErrorAction SilentlyContinue;if (!$d -or $d.BusType -ne 'USB') {continue}
+   if ($serial -and $d.SerialNumber -and $d.SerialNumber -ne $serial) {continue};if ($unique -and $d.UniqueId -and $d.UniqueId -ne $unique) {continue};$found=$script;break
+  }
+ } catch {Log ('Scan: '+$_.Exception.Message)}
+ if ($found -and !$present) {
+  $command="& '"+$found.Replace("'","''")+"' -Mode Launch";$enc=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+  try {$wt=Get-Command wt.exe -ErrorAction SilentlyContinue;if ($wt) {Start-Process -FilePath $wt.Source -ArgumentList ('-w new --fullscreen --title STEAMDRIVE powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -EncodedCommand '+$enc) -ErrorAction Stop} else {Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList ('-NoLogo -NoProfile -ExecutionPolicy Bypass -EncodedCommand '+$enc) -WindowStyle Maximized};$present=$true;Log ('Launched '+$found)} catch {Log ('Launch: '+$_.Exception.Message)}
+ } elseif (!$found) {$present=$false}
+ Start-Sleep -Milliseconds 900
 }
 '@
-
-    return $watcher.Replace("__DEVICE_ID__", $DeviceId)
+    return $code.Replace('__ID__',$DeviceId).Replace('__VOL__',$VolumeSerial).Replace('__SER__',$DiskSerial).Replace('__UNIQUE__',$DiskUniqueId)
 }
-
-# ============================================================
-# INSTALLER
-# ============================================================
-
 function Install-USBLauncher {
-
-    Write-Header "ONE-TIME INSTALLATION"
-
-    Write-Host "  Searching for USB-connected external disks..." -ForegroundColor Cyan
-    Write-Host ""
-
-    $externalVolumes = @()
-
-    try {
-
-        $usbDisks = @(
-            Get-Disk -ErrorAction Stop |
-            Where-Object {
-                $_.BusType -eq "USB" -and
-                -not $_.IsSystem -and
-                -not $_.IsBoot
-            }
-        )
-
-        foreach ($disk in $usbDisks) {
-
-            $partitions = Get-Partition -DiskNumber $disk.Number -ErrorAction SilentlyContinue
-
-            foreach ($partition in $partitions) {
-
-                if (-not $partition.DriveLetter) {
-                    continue
-                }
-
-                $volume = Get-Volume -DriveLetter $partition.DriveLetter -ErrorAction SilentlyContinue
-
-                if (-not $volume -or -not $volume.FileSystem) {
-                    continue
-                }
-
-                $externalVolumes += [PSCustomObject]@{
-                    DriveLetter = [string]$partition.DriveLetter
-                    Label       = $volume.FileSystemLabel
-                    FileSystem  = $volume.FileSystem
-                    SizeGB      = [Math]::Round($volume.Size / 1GB, 2)
-                    DiskNumber  = $disk.Number
-                    ReadOnly    = $disk.IsReadOnly -or $partition.IsReadOnly
-                }
-            }
+    if (!$PSCommandPath -or !(Test-Path -LiteralPath $PSCommandPath)) {throw 'Installer source path unavailable. Use the published one-command bootstrap.'}
+    Clear-Host;Write-Host 'STEAMDRIVE 1.1 USB INSTALLER' -ForegroundColor Red;Write-Host ''
+    $choices=New-Object 'System.Collections.Generic.List[object]'
+    foreach ($disk in (Get-Disk|Where-Object {$_.BusType -eq 'USB' -and !$_.IsSystem -and !$_.IsBoot -and !$_.IsReadOnly})) {
+        foreach ($part in (Get-Partition -DiskNumber $disk.Number -ErrorAction SilentlyContinue)) {
+            if (!$part.DriveLetter -or $part.IsHidden -or $part.IsSystem -or $part.Size -lt 512MB) {continue}
+            try {$v=Get-Volume -DriveLetter $part.DriveLetter -ErrorAction Stop;if (!$v.FileSystem -or $v.Size -lt 512MB -or $v.FileSystemLabel -match '^(VTOYEFI|EFI|SYSTEM)$') {continue};$choices.Add([pscustomobject]@{Letter=[string]$part.DriveLetter;Label=[string]$v.FileSystemLabel;FS=[string]$v.FileSystem;Size=[Math]::Round($v.Size/1GB,2);Disk=$disk;ReadOnly=($part.IsReadOnly -or $disk.IsReadOnly)})} catch {}
         }
     }
-    catch {
-        Write-Host "  Could not enumerate USB disks: $($_.Exception.Message)" -ForegroundColor Red
-        return
-    }
-
-    if ($externalVolumes.Count -eq 0) {
-
-        Write-Host "  No accessible USB external volumes found." -ForegroundColor Red
-        Write-Host "  Connect the USB drive and run this installer again." -ForegroundColor Gray
-        return
-    }
-
-    Write-Host "  AVAILABLE EXTERNAL USB VOLUMES" -ForegroundColor Yellow
-    Write-Host ""
-
-    for ($i = 0; $i -lt $externalVolumes.Count; $i++) {
-
-        $volume = $externalVolumes[$i]
-
-        $readOnlyText = if ($volume.ReadOnly) { " [READ ONLY]" } else { "" }
-
-        Write-Host ("  [{0}] {1}:\  {2}  |  {3}  |  {4} GB{5}" -f ($i + 1), $volume.DriveLetter, $volume.Label, $volume.FileSystem, $volume.SizeGB, $readOnlyText) -ForegroundColor White
-    }
-
-    Write-Host ""
-    Write-Host "  Only the volume you select will be configured." -ForegroundColor Cyan
-    Write-Host ""
-
-    $selection = Read-Host "  Select USB number (Q to cancel)"
-
-    if ($selection -match '^[Qq]$') {
-        return
-    }
-
-    if ($selection -notmatch '^\d+$') {
-        Write-Host "  Invalid selection." -ForegroundColor Red
-        return
-    }
-
-    $index = [int]$selection - 1
-
-    if ($index -lt 0 -or $index -ge $externalVolumes.Count) {
-        Write-Host "  Invalid selection." -ForegroundColor Red
-        return
-    }
-
-    $selectedVolume = $externalVolumes[$index]
-
-    if ($selectedVolume.ReadOnly) {
-        Write-Host "  This USB volume is read-only." -ForegroundColor Red
-        return
-    }
-
-    $drive = "$($selectedVolume.DriveLetter):"
-    $installDirectory = Join-Path "$drive\" $AppFolder
-    $usbScript = Join-Path $installDirectory $AppScript
-    $markerPath = Join-Path $installDirectory $MarkerFile
-
-    Write-Host ""
-    Write-Host "  Selected: $drive  ($($selectedVolume.Label))" -ForegroundColor Cyan
-    Write-Host "  Installation directory: $installDirectory" -ForegroundColor Gray
-    Write-Host ""
-
-    $confirmation = Read-Host "  Type INSTALL to authorize writing to this USB"
-
-    if ($confirmation -cne "INSTALL") {
-        Write-Host "  Installation cancelled." -ForegroundColor Yellow
-        return
-    }
-
-    # --------------------------------------------------------
-    # USB FILES
-    # --------------------------------------------------------
-
-    Write-Host ""
-    Write-Host "  Configuring USB..." -ForegroundColor Cyan
-
-    New-Item -ItemType Directory -Path $installDirectory -Force | Out-Null
-
-    $deviceId = $null
-
-    if (Test-Path $markerPath) {
-
-        try {
-            $existingId = (Get-Content -LiteralPath $markerPath -Raw).Trim()
-            $parsedGuid = [Guid]::Empty
-
-            if ([Guid]::TryParse($existingId, [ref]$parsedGuid)) {
-                $deviceId = $parsedGuid.ToString()
-            }
-        }
-        catch {}
-    }
-
-    if (-not $deviceId) {
-        $deviceId = [Guid]::NewGuid().ToString()
-    }
-
-    Set-Content -LiteralPath $markerPath -Value $deviceId -Encoding ASCII
-
-    if (-not $PSCommandPath) {
-        throw "Run this installer from a saved .ps1 file. Its source path could not be determined."
-    }
-
-    $sourceScript = [IO.Path]::GetFullPath($PSCommandPath)
-    $destinationScript = [IO.Path]::GetFullPath($usbScript)
-
-    if (-not $sourceScript.Equals($destinationScript, [StringComparison]::OrdinalIgnoreCase)) {
-        Copy-Item -LiteralPath $sourceScript -Destination $usbScript -Force
-    }
-
-    # --------------------------------------------------------
-    # WINDOWS STARTUP SHORTCUT
-    # --------------------------------------------------------
-
-    Write-Host "  Configuring automatic USB detection..." -ForegroundColor Cyan
-
-    $startupFolder = [Environment]::GetFolderPath("Startup")
-
-    if (-not (Test-Path $startupFolder)) {
-        New-Item -ItemType Directory -Path $startupFolder -Force | Out-Null
-    }
-
-    $watcherCode = New-USBWatcher -DeviceId $deviceId
-
-    $watcherEncoded = [Convert]::ToBase64String(
-        [Text.Encoding]::Unicode.GetBytes($watcherCode)
-    )
-
-    $shortcutName = "Steam USB Launcher $($deviceId.Substring(0, 8)).lnk"
-    $shortcutPath = Join-Path $startupFolder $shortcutName
-
-    $shell = New-Object -ComObject WScript.Shell
-    $shortcut = $shell.CreateShortcut($shortcutPath)
-
-    $shortcut.TargetPath = $PSExe
-    $shortcut.Arguments = "-NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand $watcherEncoded"
-    $shortcut.WorkingDirectory = $env:USERPROFILE
-    $shortcut.WindowStyle = 7
-    $shortcut.Description = "Detects the configured Steam USB drive and launches its game selector."
-
-    $shortcut.Save()
-
-    # --------------------------------------------------------
-    # START WATCHER NOW
-    # --------------------------------------------------------
-
-    Write-Host "  Starting background watcher..." -ForegroundColor Cyan
-
-    $existingWatcher = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-        Where-Object {
-            $_.Name -match '^powershell(_ise)?\.exe$' -and
-            $_.CommandLine -like "*$watcherEncoded*"
-        } |
-        Select-Object -First 1
-
-    if (-not $existingWatcher) {
-
-        Start-Process -FilePath $PSExe -ArgumentList "-NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand $watcherEncoded" -WindowStyle Hidden
-    }
-
-    # --------------------------------------------------------
-    # VERIFICATION
-    # --------------------------------------------------------
-
-    Write-Header "INSTALLATION COMPLETE"
-
-    Write-Host "  USB CONFIGURATION" -ForegroundColor Cyan
-    Write-Host "  Drive:       $drive"
-    Write-Host "  Label:       $($selectedVolume.Label)"
-    Write-Host "  Identifier:  $deviceId"
-    Write-Host "  Launcher:    $usbScript"
-    Write-Host ""
-
-    Write-Host "  WINDOWS CONFIGURATION" -ForegroundColor Cyan
-    Write-Host "  Startup:     $shortcutPath"
-    Write-Host "  Watcher:     Installed" -ForegroundColor Green
-    Write-Host ""
-
-    Write-Host "  VERIFICATION" -ForegroundColor Cyan
-
-    if ((Test-Path $usbScript) -and (Test-Path $markerPath) -and (Test-Path $shortcutPath)) {
-        Write-Host "  USB launcher:       PASS" -ForegroundColor Green
-        Write-Host "  USB identifier:     PASS" -ForegroundColor Green
-        Write-Host "  Startup shortcut:   PASS" -ForegroundColor Green
-    }
-    else {
-        Write-Host "  Installation verification failed." -ForegroundColor Red
-    }
-
-    Write-Host ""
-    Write-Host "  Your USB is now configured." -ForegroundColor Green
-    Write-Host "  Safely eject and reconnect it to test automatic launch."
-    Write-Host ""
-    Write-Host "  No other USB drive will trigger this installation." -ForegroundColor Gray
-    Write-Host "  No existing unrelated USB files were intentionally modified." -ForegroundColor Gray
-    Write-Host ""
-
-    Read-Host "  Press ENTER to exit"
+    if (!$choices.Count) {Write-Host 'No eligible writable USB data volumes found.' -ForegroundColor Red;return}
+    for ($i=0;$i -lt $choices.Count;$i++) {$c=$choices[$i];Write-Host ("[{0}] {1}:\ {2} | {3} | {4} GB | Disk {5} {6}" -f ($i+1),$c.Letter,$c.Label,$c.FS,$c.Size,$c.Disk.Number,$c.Disk.FriendlyName)}
+    $n=Read-Host 'Select USB data volume number (Q cancels)';if ($n -match '^[Qq]$') {return};if ($n -notmatch '^\d+$' -or [int]$n -lt 1 -or [int]$n -gt $choices.Count) {throw 'Invalid volume selection.'}
+    $c=$choices[[int]$n-1];if ($c.ReadOnly) {throw 'Selected volume is read-only.'};$dir=Join-Path ($c.Letter+':\') $AppFolder;$marker=Join-Path $dir $MarkerFile
+    Write-Host '';Write-Host ('Target: '+$c.Letter+':\ '+$c.Label+' ('+$c.Size+' GB)') -ForegroundColor Cyan;Write-Host 'Only files in the SteamDrive folder will be written. No formatting or partition changes.' -ForegroundColor Yellow
+    if ((Read-Host 'Type INSTALL to continue') -cne 'INSTALL') {Write-Host 'Cancelled.' -ForegroundColor Yellow;return}
+    New-Item -ItemType Directory -Path $dir -Force|Out-Null;$identity=Get-VolumeIdentity $c.Letter;$deviceId=[Guid]::NewGuid().ToString()
+    if (Test-Path $marker) {try {$old=Get-Content $marker -Raw|ConvertFrom-Json;if ($old.VolumeSerial -eq $identity.VolumeSerial -and $old.DiskSerial -eq $identity.DiskSerial) {$deviceId=[string]$old.DeviceId}} catch {}}
+    [ordered]@{Version=$AppVersion;DeviceId=$deviceId;VolumeSerial=$identity.VolumeSerial;DiskSerial=$identity.DiskSerial;DiskUniqueId=$identity.DiskUniqueId;Installed=(Get-Date).ToString('o')}|ConvertTo-Json|Set-Content -LiteralPath $marker -Encoding UTF8
+    $dest=Join-Path $dir $AppScript;$source=[IO.Path]::GetFullPath($PSCommandPath);if (!$source.Equals([IO.Path]::GetFullPath($dest),[StringComparison]::OrdinalIgnoreCase)) {Copy-Item -LiteralPath $source -Destination $dest -Force}
+    $watch=New-USBWatcher $deviceId $identity.VolumeSerial $identity.DiskSerial $identity.DiskUniqueId;$enc=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($watch))
+    $startup=[Environment]::GetFolderPath('Startup');if (!(Test-Path $startup)) {New-Item -ItemType Directory -Path $startup -Force|Out-Null};$link=Join-Path $startup ('SteamDrive-'+$deviceId.Substring(0,8)+'.lnk')
+    $shell=New-Object -ComObject WScript.Shell;$sc=$shell.CreateShortcut($link);$sc.TargetPath=$PSExe;$sc.Arguments='-NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand '+$enc;$sc.WorkingDirectory=$env:USERPROFILE;$sc.WindowStyle=7;$sc.Description='SteamDrive USB insertion watcher';$sc.Save()
+    Start-Process -FilePath $PSExe -ArgumentList ('-NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand '+$enc) -WindowStyle Hidden
+    Write-Host '';Write-Host 'SteamDrive 1.1 installed.' -ForegroundColor Green;Write-Host ('Launcher: '+$dest);Write-Host ('Startup watcher: '+$link);Write-Host ('Log: '+$LogFile);Write-Host 'Safely eject and reconnect the USB to test insertion detection.' -ForegroundColor Yellow;[void](Read-Host 'Press ENTER to close')
 }
-
-# ============================================================
-# MAIN
-# ============================================================
-
-try {
-
-    if ($Mode -eq "Launch") {
-        Start-GameLauncher
-    }
-    else {
-        Install-USBLauncher
-    }
-}
-catch {
-
-    Write-Host ""
-    Write-Host "  INSTALLATION ERROR" -ForegroundColor Red
-    Write-Host "  $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host ""
-
-    Read-Host "  Press ENTER to exit"
-}
+try {if ($Mode -eq 'Launch') {Start-GameLauncher} else {Install-USBLauncher}} catch {Write-Log ('Fatal: '+$_.Exception.Message);Write-Host ('STEAMDRIVE ERROR: '+$_.Exception.Message) -ForegroundColor Red;if ($Mode -eq 'Install') {[void](Read-Host 'Press ENTER to close')};exit 1}
