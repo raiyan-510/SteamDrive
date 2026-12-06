@@ -154,8 +154,9 @@ function Write-At([int]$X,[int]$Y,[string]$Text) {
     [Console]::Write($Text)
 }
 function Write-PlainAt([int]$X,[int]$Y,[string]$Text,[int]$Width) {
-    if ($Text.Length -gt $Width) { $Text=$Text.Substring(0,[Math]::Max(0,$Width)) }
-    Write-At $X $Y ($Text.PadRight([Math]::Max(0,$Width)))
+    $visible=[regex]::Replace($Text,([char]27)+'\[[0-?]*[ -/]*[@-~]','')
+    $padding=[Math]::Max(0,$Width-$visible.Length)
+    Write-At $X $Y ($Text+(' '*$padding))
 }
 function Get-ArtworkPath([string]$AppId) {
     Join-Path (Join-Path $env:LOCALAPPDATA 'SteamDrive\Artwork') ($AppId+'.jpg')
@@ -283,7 +284,9 @@ function Start-GameLauncher {
                 }
                 if ($games.Count) {
                     $game=$games[$selected]
-                    Write-PlainAt $rightX 4 $game.Name $rightWidth
+                    $detailName=[string]$game.Name
+                    if ($detailName.Length -gt $rightWidth) {$detailName=$detailName.Substring(0,[Math]::Max(0,$rightWidth-3))+'...'}
+                    Write-PlainAt $rightX 4 $detailName $rightWidth
                     Write-At $rightX 5 ($esc+'[38;2;145;145;155mAPP ID  '+$esc+'[0m'+$game.AppId)
                     Write-At $rightX 6 ($esc+'[38;2;145;145;155mLIBRARY '+$esc+'[0m'+$game.Library)
                     $artX=$rightX;$artY=8
@@ -291,11 +294,13 @@ function Start-GameLauncher {
                     Write-PlainAt $rightX 7 'COVER ART' $rightWidth
                     $artFile=Get-ArtworkPath $game.AppId
                     if (Test-Path -LiteralPath $artFile) {
-                        if ($script:SixelAvailable) {
-                            $artWasShown=Show-Artwork -AppId $game.AppId -X $artX -Y $artY -MaxWidth $artWidth -MaxHeight $artHeight
-                            if (!$artWasShown) {Write-At $rightX 9 'Artwork could not be rendered.'}
-                        } else {
+                        if (!$script:SixelAvailable) {
                             Write-At $rightX 9 'Artwork cached. Preview requires Windows Terminal 1.22+ with Sixel support.'
+                        } elseif ($rightWidth*8 -lt 460 -or ($height-14)*16 -lt 215) {
+                            Write-At $rightX 9 'Enlarge the terminal to display the full artwork.'
+                        } else {
+                            $artWasShown=Show-Artwork -AppId $game.AppId -X $artX -Y $artY -MaxWidth $artWidth -MaxHeight $artHeight
+                            if (!$artWasShown) {Write-At $rightX 9 'Artwork preview is still being prepared.'}
                         }
                     } else {
                         Write-At $rightX 9 'Artwork is downloading in the background...'
@@ -320,7 +325,7 @@ function Start-GameLauncher {
                 foreach ($gme in $games) {if (Test-Path -LiteralPath (Get-ArtworkPath $gme.AppId)) {$cacheCount++}}
                 $lastPending=$pending
             }
-            $statusText=if ($pending -gt 0) {"Artwork cache: $cacheCount/$($games.Count) | $pending tasks running"} else {"Artwork cache: $cacheCount/$($games.Count) | Ready"}
+            $statusText=if ($pending -gt 0) {"$status | Artwork cache: $cacheCount/$($games.Count) | $pending tasks running"} else {"$status | Artwork cache: $cacheCount/$($games.Count) | Ready"}
             Write-PlainAt 2 ($height-1) $statusText ($width-4)
             if ([Console]::KeyAvailable) {
                 $key=[Console]::ReadKey($true)
