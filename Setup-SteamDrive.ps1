@@ -1,13 +1,13 @@
 #requires -Version 5.1
 <#
-SteamDrive 1.1. Single-file Windows PowerShell 5.1 installer and USB launcher.
+SteamDrive 1.2. Single-file Windows PowerShell 5.1 installer and USB launcher.
 Use the published bootstrap to save this script to TEMP before invoking it.
 No USB formatting, repartitioning, or deletion of unrelated files.
 #>
 [CmdletBinding()]
 param([ValidateSet('Install','Launch')][string]$Mode='Install')
 $ErrorActionPreference='Stop'
-$AppFolder='SteamUSBLauncher';$AppScript='SteamUSBLauncher.ps1';$MarkerFile='device.json';$AppVersion='1.1.0'
+$AppFolder='SteamUSBLauncher';$AppScript='SteamUSBLauncher.ps1';$MarkerFile='device.json';$AppVersion='1.2.0'
 $PSExe=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $StateDir=Join-Path $env:LOCALAPPDATA 'SteamDrive';$LogFile=Join-Path $StateDir 'watcher.log'
 
@@ -221,6 +221,7 @@ function Show-Artwork([string]$AppId,[int]$X,[int]$Y,[int]$MaxWidth,[int]$MaxHei
     try {
         [Console]::SetCursorPosition($X,$Y)
         [byte[]]$payload=[IO.File]::ReadAllBytes($file)
+        [Console]::Out.Flush()
         $stream=[Console]::OpenStandardOutput()
         $stream.Write($payload,0,$payload.Length)
         $stream.Flush()
@@ -383,7 +384,7 @@ while ($true) {
 }
 function Install-USBLauncher {
     if (!$PSCommandPath -or !(Test-Path -LiteralPath $PSCommandPath)) {throw 'Installer source path unavailable. Use the published one-command bootstrap.'}
-    Clear-Host;Write-Host 'STEAMDRIVE 1.1 USB INSTALLER' -ForegroundColor Red;Write-Host ''
+    Clear-Host;Write-Host 'STEAMDRIVE 1.2 USB INSTALLER' -ForegroundColor Red;Write-Host ''
     $choices=New-Object 'System.Collections.Generic.List[object]'
     foreach ($disk in (Get-Disk|Where-Object {$_.BusType -eq 'USB' -and !$_.IsSystem -and !$_.IsBoot -and !$_.IsReadOnly})) {
         foreach ($part in (Get-Partition -DiskNumber $disk.Number -ErrorAction SilentlyContinue)) {
@@ -405,6 +406,6 @@ function Install-USBLauncher {
     $startup=[Environment]::GetFolderPath('Startup');if (!(Test-Path $startup)) {New-Item -ItemType Directory -Path $startup -Force|Out-Null};$link=Join-Path $startup ('SteamDrive-'+$deviceId.Substring(0,8)+'.lnk')
     $shell=New-Object -ComObject WScript.Shell;$sc=$shell.CreateShortcut($link);$sc.TargetPath=$PSExe;$sc.Arguments='-NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand '+$enc;$sc.WorkingDirectory=$env:USERPROFILE;$sc.WindowStyle=7;$sc.Description='SteamDrive USB insertion watcher';$sc.Save()
     Start-Process -FilePath $PSExe -ArgumentList ('-NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand '+$enc) -WindowStyle Hidden
-    Write-Host '';Write-Host 'SteamDrive 1.1 installed.' -ForegroundColor Green;Write-Host ('Launcher: '+$dest);Write-Host ('Startup watcher: '+$link);Write-Host ('Log: '+$LogFile);Write-Host 'Safely eject and reconnect the USB to test insertion detection.' -ForegroundColor Yellow;[void](Read-Host 'Press ENTER to close')
+    Write-Host '';Write-Host 'SteamDrive 1.2 installed.' -ForegroundColor Green;Write-Host ('Launcher: '+$dest);Write-Host ('Startup watcher: '+$link);Write-Host ('Log: '+$LogFile);Write-Host 'Safely eject and reconnect the USB to test insertion detection.' -ForegroundColor Yellow;[void](Read-Host 'Press ENTER to close')
 }
 try {if ($Mode -eq 'Launch') {Start-GameLauncher} else {Install-USBLauncher}} catch {Write-Log ('Fatal: '+$_.Exception.Message);Write-Host ('STEAMDRIVE ERROR: '+$_.Exception.Message) -ForegroundColor Red;if ($Mode -eq 'Install') {[void](Read-Host 'Press ENTER to close')}}
