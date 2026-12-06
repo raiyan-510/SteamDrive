@@ -105,7 +105,7 @@ $present=$false;Log 'Watcher started.'
 while ($true) {
  $found=$null
  try {
-  foreach ($v in (Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=2')) {
+  foreach ($v in (Get-CimInstance Win32_LogicalDisk | Where-Object { $_.DriveType -in 2,3 })) {
    $root=$v.DeviceID+'\SteamUSBLauncher';$mark=Join-Path $root 'device.json';$script=Join-Path $root 'SteamUSBLauncher.ps1';if (!(Test-Path $mark) -or !(Test-Path $script)) {continue}
    $cfg=Get-Content -LiteralPath $mark -Raw|ConvertFrom-Json;if ($cfg.DeviceId -ne $id -or $cfg.VolumeSerial -ne $volId) {continue}
    $p=Get-Partition -DriveLetter $v.DeviceID.Substring(0,1) -ErrorAction SilentlyContinue;if (!$p) {continue};$d=Get-Disk -Number $p.DiskNumber -ErrorAction SilentlyContinue;if (!$d -or $d.BusType -ne 'USB') {continue}
