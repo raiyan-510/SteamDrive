@@ -54,42 +54,280 @@ public static class SDConsole {
         $h=[SDConsole]::GetStdHandle(-11);[uint32]$m=0;if ([SDConsole]::GetConsoleMode($h,[ref]$m)) {return [SDConsole]::SetConsoleMode($h,($m -bor 4))}
     } catch {};return $false
 }
-function Show-Artwork([string]$AppId,[int]$MaxWidth,[int]$MaxHeight) {
-    if ($MaxWidth -lt 12 -or $MaxHeight -lt 4) {return}
-    $cache=Join-Path $PSScriptRoot 'artwork';if (!(Test-Path $cache)) {New-Item -ItemType Directory -Path $cache -Force|Out-Null};$file=Join-Path $cache ($AppId+'.jpg')
-    if (!(Test-Path $file)) {try {Invoke-WebRequest -Uri ('https://cdn.akamai.steamstatic.com/steam/apps/'+$AppId+'/header.jpg') -OutFile $file -UseBasicParsing -TimeoutSec 8;if ((Get-Item $file).Length -lt 1024) {Remove-Item $file -Force;return}} catch {if (Test-Path $file) {Remove-Item $file -Force};return}}
-    if (!(Enable-VT)) {return}
+function Test-SixelSupport {
+    if (!$env:WT_SESSION) { return $false }
     try {
-        Add-Type -AssemblyName System.Drawing;$src=[Drawing.Bitmap]::FromFile($file)
-        try {
-            $scale=[Math]::Min(($MaxWidth/[double]$src.Width),(($MaxHeight*2)/[double]$src.Height));$w=[Math]::Max(1,[int]($src.Width*$scale));$h=[Math]::Max(2,[int]($src.Height*$scale));if ($h%2) {$h--}
-            $dst=New-Object Drawing.Bitmap($w,$h);$g=[Drawing.Graphics]::FromImage($dst)
-            try {$g.InterpolationMode=[Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic;$g.DrawImage($src,0,0,$w,$h)} finally {$g.Dispose()}
-            try {for ($y=0;$y -lt $h;$y+=2) {$line='';for ($x=0;$x -lt $w;$x++) {$a=$dst.GetPixel($x,$y);$b=$dst.GetPixel($x,[Math]::Min($y+1,$h-1));$e=[char]27;$line+=($e+'[38;2;'+$a.R+';'+$a.G+';'+$a.B+'m'+$e+'[48;2;'+$b.R+';'+$b.G+';'+$b.B+'m▀')};Write-Host ($line+([char]27)+'[0m')}} finally {$dst.Dispose()}
-        } finally {$src.Dispose()}
-    } catch {Write-Log ('Artwork: '+$_.Exception.Message)}
+        $pkg = Get-AppxPackage -Name Microsoft.WindowsTerminal -ErrorAction Stop |
+            Sort-Object Version -Descending | Select-Object -First 1
+        if ($pkg -and $pkg.Version -ge [version]'1.22.0.0') { return $true }
+    } catch {}
+    return $false
+}
+
+function Initialize-SixelRenderer {
+    if ('SDSixel' -as [type]) { return }
+    Add-Type -AssemblyName System.Drawing
+    Add-Type -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Text;
+
+public static class SDSixel {
+    static int Clamp(int n) { return n < 0 ? 0 : (n > 255 ? 255 : n); }
+    static int Palette(Color c, int x, int y) {
+        int[,] bayer = new int[,] {
+            { 0, 8, 2, 10 }, { 12, 4, 14, 6 },
+            { 3, 11, 1, 9 }, { 15, 7, 13, 5 }
+        };
+        int d = bayer[y & 3, x & 3] - 8;
+        int r = Clamp(c.R + d * 3) >> 5;
+        int g = Clamp(c.G + d * 3) >> 5;
+        int b = Clamp(c.B + d * 2) >> 6;
+        return (r << 5) | (g << 2) | b;
+    }
+    static void AppendRun(StringBuilder s, byte[] values) {
+        int i = 0;
+        while (i < values.Length) {
+            byte v = values[i];
+            int n = 1;
+            while (i + n < values.Length && values[i + n] == v) n++;
+            char ch = (char)(v + 63);
+            if (n >= 4) s.Append('!').Append(n).Append(ch);
+            else for (int k = 0; k < n; k++) s.Append(ch);
+            i += n;
+        }
+    }
+    public static byte[] Encode(string path, int maxWidth, int maxHeight) {
+        using (Bitmap source = new Bitmap(path)) {
+            double scale = Math.Min(1.0, Math.Min((double)maxWidth / source.Width, (double)maxHeight / source.Height));
+            int w = Math.Max(1, (int)Math.Round(source.Width * scale));
+            int h = Math.Max(1, (int)Math.Round(source.Height * scale));
+            using (Bitmap image = new Bitmap(w, h)) {
+                using (Graphics g = Graphics.FromImage(image)) {
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.DrawImage(source, 0, 0, w, h);
+                }
+                StringBuilder s = new StringBuilder(Math.Max(4096, w * h));
+                s.Append("\x1bP0;1;0q").Append("\"1;1;").Append(w).Append(';').Append(h);
+                for (int c = 0; c < 256; c++) {
+                    int r = ((c >> 5) & 7) * 100 / 7;
+                    int gr = ((c >> 2) & 7) * 100 / 7;
+                    int b = (c & 3) * 100 / 3;
+                    s.Append('#').Append(c).Append(";2;").Append(r).Append(';').Append(gr).Append(';').Append(b);
+                }
+                for (int top = 0; top < h; top += 6) {
+                    byte[][] planes = new byte[256][];
+                    bool[] used = new bool[256];
+                    for (int c = 0; c < 256; c++) planes[c] = new byte[w];
+                    int bandHeight = Math.Min(6, h - top);
+                    for (int y = 0; y < bandHeight; y++) {
+                        for (int x = 0; x < w; x++) {
+                            int p = Palette(image.GetPixel(x, top + y), x, top + y);
+                            planes[p][x] = (byte)(planes[p][x] | (1 << y));
+                            used[p] = true;
+                        }
+                    }
+                    bool first = true;
+                    for (int c = 0; c < 256; c++) {
+                        if (!used[c]) continue;
+                        if (!first) s.Append('$');
+                        first = false;
+                        s.Append('#').Append(c);
+                        AppendRun(s, planes[c]);
+                    }
+                    if (top + 6 < h) s.Append('-');
+                }
+                s.Append("\x1b\\");
+                return Encoding.ASCII.GetBytes(s.ToString());
+            }
+        }
+    }
+}
+'@
+}
+
+function Write-At([int]$X,[int]$Y,[string]$Text) {
+    $w=[Console]::WindowWidth;$h=[Console]::WindowHeight
+    if ($X -lt 0 -or $Y -lt 0 -or $X -ge $w -or $Y -ge $h) { return }
+    [Console]::SetCursorPosition($X,$Y)
+    [Console]::Write($Text)
+}
+function Write-PlainAt([int]$X,[int]$Y,[string]$Text,[int]$Width) {
+    if ($Text.Length -gt $Width) { $Text=$Text.Substring(0,[Math]::Max(0,$Width)) }
+    Write-At $X $Y ($Text.PadRight([Math]::Max(0,$Width)))
+}
+function Get-ArtworkPath([string]$AppId) {
+    Join-Path (Join-Path $env:LOCALAPPDATA 'SteamDrive\Artwork') ($AppId+'.jpg')
+}
+function Start-ArtworkPreload($Games) {
+    $cache=Join-Path $env:LOCALAPPDATA 'SteamDrive\Artwork'
+    if (!(Test-Path $cache)) { New-Item -ItemType Directory -Path $cache -Force|Out-Null }
+    if (!$script:ArtworkPool) {
+        $script:ArtworkPool=[RunspaceFactory]::CreateRunspacePool(1,3)
+        $script:ArtworkPool.Open()
+        $script:ArtworkTasks=New-Object 'System.Collections.Generic.List[object]'
+    }
+    foreach ($game in $Games) {
+        $path=Get-ArtworkPath $game.AppId
+        if ((Test-Path -LiteralPath $path) -or ($script:ArtworkTasks | Where-Object {$_.AppId -eq $game.AppId})) { continue }
+        $ps=[PowerShell]::Create()
+        $ps.RunspacePool=$script:ArtworkPool
+        [void]$ps.AddScript({
+            param($id,$target)
+            $tmp=$target+'.download'
+            try {
+                Invoke-WebRequest -Uri ('https://cdn.akamai.steamstatic.com/steam/apps/'+$id+'/header.jpg') -OutFile $tmp -UseBasicParsing -TimeoutSec 15
+                if ((Test-Path -LiteralPath $tmp) -and (Get-Item -LiteralPath $tmp).Length -gt 1024) {
+                    Move-Item -LiteralPath $tmp -Destination $target -Force
+                } elseif (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
+            } catch {
+                if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
+            }
+        }).AddArgument([string]$game.AppId).AddArgument($path)
+        $handle=$ps.BeginInvoke()
+        $script:ArtworkTasks.Add([pscustomobject]@{AppId=[string]$game.AppId;PowerShell=$ps;Handle=$handle})|Out-Null
+    }
+}
+function Update-ArtworkTasks {
+    if (!$script:ArtworkTasks) { return }
+    for ($i=$script:ArtworkTasks.Count-1;$i -ge 0;$i--) {
+        $task=$script:ArtworkTasks[$i]
+        if ($task.Handle.IsCompleted) {
+            try { $task.PowerShell.EndInvoke($task.Handle) } catch {}
+            $task.PowerShell.Dispose()
+            $script:ArtworkTasks.RemoveAt($i)
+        }
+    }
+}
+function Show-Artwork([string]$AppId,[int]$X,[int]$Y,[int]$MaxWidth,[int]$MaxHeight) {
+    $file=Get-ArtworkPath $AppId
+    if (!(Test-Path -LiteralPath $file) -or !$script:SixelAvailable) { return $false }
+    try {
+        Initialize-SixelRenderer
+        [Console]::SetCursorPosition($X,$Y)
+        [byte[]]$payload=[SDSixel]::Encode($file,$MaxWidth,$MaxHeight)
+        $stream=[Console]::OpenStandardOutput()
+        $stream.Write($payload,0,$payload.Length)
+        $stream.Flush()
+        return $true
+    } catch {
+        Write-Log ('Sixel render: '+$_.Exception.Message)
+        return $false
+    }
 }
 function Start-GameLauncher {
-    $games=@(Get-SteamGames);$selected=0;$status='Ready. Artwork downloads on first selection.'
+    $script:ArtworkPool=$null;$script:ArtworkTasks=$null
+    $games=@(Get-SteamGames);$selected=0;$status='Scanning artwork in background...'
+    $script:SixelAvailable=Test-SixelSupport
+    Start-ArtworkPreload $games
+    $oldSelected=-1;$lastWidth=0;$lastHeight=0;$artWasShown=$false;$lastArtApp=''
+    $esc=[char]27
     try {
         [Console]::CursorVisible=$false
+        [Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)
+        [Console]::InputEncoding=New-Object System.Text.UTF8Encoding($false)
+        [Console]::Clear()
         while ($true) {
-            [Console]::Clear();$width=[Math]::Max(40,[Console]::WindowWidth);$height=[Math]::Max(16,[Console]::WindowHeight)
-            Write-Host '';Write-Host '  ================================================================' -ForegroundColor DarkRed;Write-Host '                         STEAMDRIVE' -ForegroundColor Red;Write-Host '  ================================================================' -ForegroundColor DarkRed
-            Write-Host ('  INSTALLED GAMES: '+$games.Count) -ForegroundColor Cyan;Write-Host ''
-            if (!$games.Count) {Write-Host '  No installed Steam games found.' -ForegroundColor Yellow}
-            else {
-                $listWidth=[Math]::Min(42,[Math]::Max(24,[int]($width*.42)));$visible=[Math]::Max(4,$height-14);$start=[Math]::Max(0,[Math]::Min($selected-[int]($visible/2),$games.Count-$visible));$end=[Math]::Min($games.Count,$start+$visible)
-                for ($i=$start;$i -lt $end;$i++) {$label=$games[$i].Name;if ($label.Length -gt $listWidth-8) {$label=$label.Substring(0,$listWidth-11)+'...'};if ($i -eq $selected) {Write-Host ('  > '+$label) -ForegroundColor Black -BackgroundColor Cyan} else {Write-Host ('    '+$label) -ForegroundColor Gray}}
-                Write-Host '';Write-Host ('  SELECTED: '+$games[$selected].Name) -ForegroundColor Cyan;Write-Host ('  APP ID:   '+$games[$selected].AppId) -ForegroundColor DarkGray;Write-Host ''
-                Show-Artwork -AppId $games[$selected].AppId -MaxWidth ([Math]::Max(12,$width-$listWidth-8)) -MaxHeight ([Math]::Max(4,[int](($height-13)*.55)))
+            Update-ArtworkTasks
+            $width=[Console]::WindowWidth;$height=[Console]::WindowHeight
+            if ($width -lt 70 -or $height -lt 22) {
+                [Console]::Clear()
+                Write-At 2 2 'SteamDrive needs a terminal of at least 70 columns x 22 rows.'
+                Write-At 2 4 'Resize the terminal. Press Q or Escape to exit.'
+                if ([Console]::KeyAvailable) {$key=[Console]::ReadKey($true);if ($key.Key -in @('Q','Escape')) {return}}
+                Start-Sleep -Milliseconds 40
+                continue
             }
-            Write-Host '';Write-Host '  UP/DOWN Navigate   ENTER Launch   R Refresh   Q/Esc Exit' -ForegroundColor Yellow;Write-Host ('  '+$status) -ForegroundColor DarkGray
-            $key=[Console]::ReadKey($true)
-            switch ($key.Key) {'UpArrow' {if ($selected -gt 0) {$selected--}} 'DownArrow' {if ($selected -lt $games.Count-1) {$selected++}} 'R' {$games=@(Get-SteamGames);$selected=0;$status='Steam libraries refreshed.'} 'Enter' {if ($games.Count) {try {Start-Process -FilePath ('steam://run/'+$games[$selected].AppId) -ErrorAction Stop;$status='Launch requested: '+$games[$selected].Name} catch {$status='Launch failed: '+$_.Exception.Message}}} 'Q' {return} 'Escape' {return}}
+            $layoutChanged=($width -ne $lastWidth -or $height -ne $lastHeight)
+            if ($layoutChanged) {
+                [Console]::Clear()
+                $listWidth=[Math]::Min(42,[Math]::Max(30,[int]($width*.36)))
+                $rightX=$listWidth+5;$rightWidth=$width-$rightX-3
+                Write-At 2 1 ($esc+'[1;38;2;255;92;92mSTEAMDRIVE'+$esc+'[0m  '+$esc+'[38;2;145;145;155mv2 UI'+$esc+'[0m')
+                Write-At 2 2 ("-"*($width-4))
+                Write-At 2 3 ($esc+'[38;2;100;190;255mYOUR LIBRARY'+$esc+'[0m')
+                Write-At $rightX 3 ($esc+'[38;2;100;190;255mGAME DETAILS'+$esc+'[0m')
+                for ($y=4;$y -lt $height-4;$y++) { Write-At ($listWidth+2) $y '|' }
+                Write-At 2 ($height-3) ($esc+'[1;38;2;255;205;90m↑/↓'+$esc+'[0m Navigate   '+$esc+'[1;38;2;255;205;90mENTER'+$esc+'[0m Launch   '+$esc+'[1;38;2;255;205;90mR'+$esc+'[0m Refresh   '+$esc+'[1;38;2;255;205;90mQ'+$esc+'[0m Exit')
+                Write-At 2 ($height-2) ("-"*($width-4))
+                $lastWidth=$width;$lastHeight=$height;$oldSelected=-1;$lastArtApp=''
+            }
+            $visible=[Math]::Max(1,$height-9)
+            $start=[Math]::Max(0,[Math]::Min($selected-[int]($visible/2),$games.Count-$visible))
+            $end=[Math]::Min($games.Count,$start+$visible)
+            if ($oldSelected -ne $selected -or $layoutChanged) {
+                for ($row=0;$row -lt $visible;$row++) {
+                    $idx=$start+$row;$y=4+$row
+                    if ($idx -lt $games.Count) {
+                        $name=[string]$games[$idx].Name
+                        $maxName=$listWidth-9
+                        if ($name.Length -gt $maxName) {$name=$name.Substring(0,[Math]::Max(0,$maxName-3))+'...'}
+                        if ($idx -eq $selected) {Write-PlainAt 2 $y ($esc+'[48;2;48;82;112m'+$esc+'[38;2;255;255;255m > '+$name+$esc+'[0m') $listWidth}
+                        else {Write-PlainAt 2 $y ($esc+'[38;2;190;195;205m   '+$name+$esc+'[0m') $listWidth}
+                    } else {Write-PlainAt 2 $y '' $listWidth}
+                }
+                if ($games.Count) {
+                    $game=$games[$selected]
+                    Write-PlainAt $rightX 4 $game.Name $rightWidth
+                    Write-At $rightX 5 ($esc+'[38;2;145;145;155mAPP ID  '+$esc+'[0m'+$game.AppId)
+                    Write-At $rightX 6 ($esc+'[38;2;145;145;155mLIBRARY '+$esc+'[0m'+$game.Library)
+                    $artX=$rightX;$artY=8
+                    $artWidth=[Math]::Max(160,$rightWidth*8);$artHeight=[Math]::Max(96,($height-14)*16)
+                    Write-PlainAt $rightX 7 'COVER ART' $rightWidth
+                    $artFile=Get-ArtworkPath $game.AppId
+                    if (Test-Path -LiteralPath $artFile) {
+                        if ($script:SixelAvailable) {
+                            $artWasShown=Show-Artwork -AppId $game.AppId -X $artX -Y $artY -MaxWidth $artWidth -MaxHeight $artHeight
+                            if (!$artWasShown) {Write-At $rightX 9 'Artwork could not be rendered.'}
+                        } else {
+                            Write-At $rightX 9 'Artwork cached. Preview requires Windows Terminal 1.22+ with Sixel support.'
+                        }
+                    } else {
+                        Write-At $rightX 9 'Artwork is downloading in the background...'
+                    }
+                    Write-At $rightX ($height-5) ($esc+'[38;2;145;145;155mSelected game'+$esc+'[0m')
+                    Write-PlainAt $rightX ($height-4) $game.Name $rightWidth
+                    $lastArtApp=$game.AppId
+                } else {
+                    Write-At $rightX 5 'No installed Steam games found.'
+                }
+                $oldSelected=$selected
+            }
+            if ($games.Count -and $lastArtApp -eq [string]$games[$selected].AppId) {
+                $currentPath=Get-ArtworkPath $games[$selected].AppId
+                if ((Test-Path -LiteralPath $currentPath) -and !$artWasShown -and $script:SixelAvailable) {
+                    $artWasShown=Show-Artwork -AppId $games[$selected].AppId -X $rightX -Y 8 -MaxWidth ([Math]::Max(160,$rightWidth*8)) -MaxHeight ([Math]::Max(96,($height-14)*16))
+                }
+            }
+            $pending=if ($script:ArtworkTasks) {$script:ArtworkTasks.Count} else {0}
+            $cacheCount=0
+            if ($games.Count) {foreach ($gme in $games) {if (Test-Path -LiteralPath (Get-ArtworkPath $gme.AppId)) {$cacheCount++}}}
+            $statusText=if ($pending -gt 0) {"Artwork cache: $cacheCount/$($games.Count) | $pending downloads queued/running"} else {"Artwork cache: $cacheCount/$($games.Count) | Ready"}
+            Write-PlainAt 2 ($height-1) $statusText ($width-4)
+            if ([Console]::KeyAvailable) {
+                $key=[Console]::ReadKey($true)
+                switch ($key.Key) {
+                    'UpArrow' {if ($selected -gt 0) {$selected--;$artWasShown=$false}}
+                    'DownArrow' {if ($selected -lt $games.Count-1) {$selected++;$artWasShown=$false}}
+                    'R' {$games=@(Get-SteamGames);$selected=0;$oldSelected=-1;$lastArtApp='';$artWasShown=$false;Start-ArtworkPreload $games;$status='Library refreshed.'}
+                    'Enter' {if ($games.Count) {try {Start-Process -FilePath ('steam://run/'+$games[$selected].AppId) -ErrorAction Stop;$status='Launch requested.'} catch {$status='Launch failed: '+$_.Exception.Message};Write-PlainAt 2 ($height-1) $status ($width-4)}}
+                    'Q' {return}
+                    'Escape' {return}
+                }
+            } else {Start-Sleep -Milliseconds 16}
         }
-    } finally {[Console]::CursorVisible=$true;Clear-Host}
+    } finally {
+        [Console]::CursorVisible=$true
+        if ($script:ArtworkTasks) {
+            foreach ($task in $script:ArtworkTasks) {try {$task.PowerShell.Stop();$task.PowerShell.Dispose()} catch {}}
+        }
+        if ($script:ArtworkPool) {try {$script:ArtworkPool.Close();$script:ArtworkPool.Dispose()} catch {}}
+        [Console]::Write($esc+'[0m'+$esc+'[?25h')
+        [Console]::Clear()
+    }
 }
+
 function Get-VolumeIdentity([string]$Letter) {
     $v=Get-Volume -DriveLetter $Letter -ErrorAction Stop;$p=Get-Partition -DriveLetter $Letter -ErrorAction Stop;$d=Get-Disk -Number $p.DiskNumber -ErrorAction Stop
     [pscustomobject]@{VolumeSerial=([string]$v.UniqueId+'|'+[string]$v.FileSystemLabel+'|'+[string]$v.Size);DiskSerial=[string]$d.SerialNumber;DiskUniqueId=[string]$d.UniqueId}
