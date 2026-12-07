@@ -25,6 +25,14 @@ irm https://raw.githubusercontent.com/raiyan-510/SteamDrive/main/Setup-SteamDriv
 
 Administrator privileges are not required. SteamDrive installs files only in its own folder on the selected USB volume and creates its startup shortcut in the current Windows user's Startup folder.
 
+If PowerShell reports that script execution is disabled, run the following command in a normal Windows PowerShell window, confirm with `Y` if prompted, and then run the SteamDrive install command again:
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+```
+
+This sets the policy for your Windows user account only; it does not require administrator privileges or change the policy for other users. `RemoteSigned` allows local scripts to run and requires downloaded scripts to be signed or explicitly unblocked. If `MachinePolicy` or `UserPolicy` is enforced by an organization, that policy may override this setting.
+
 The installer detects that it was launched from memory, downloads a temporary script copy, and runs that copy as a file. This gives it the script path required to install itself onto the selected USB drive. The temporary copy is removed after installation completes.
 
 During installation:
