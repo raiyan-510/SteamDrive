@@ -19,7 +19,7 @@ if ($CurrentPowerShellVersion -lt $MinimumPowerShellVersion) {
     exit 1
 }
 $ErrorActionPreference='Stop'
-$AppFolder='SteamUSBLauncher';$AppScript='SteamUSBLauncher.ps1';$MarkerFile='device.json';$AppVersion='1.2.1'
+$AppFolder='SteamUSBLauncher';$AppScript='SteamUSBLauncher.ps1';$MarkerFile='device.json';$AppVersion='1.2.2'
 $PSExe=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $StateDir=Join-Path $env:LOCALAPPDATA 'SteamDrive';$LogFile=Join-Path $StateDir 'watcher.log'
 
@@ -79,7 +79,8 @@ function Test-SixelSupport {
 function Initialize-SixelRenderer {
     if ('SDSixel' -as [type]) { return }
     Add-Type -AssemblyName System.Drawing
-    Add-Type -TypeDefinition @'
+    $drawingAssembly = [System.Drawing.Bitmap].Assembly.Location
+    $sixelSource = @'
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -157,6 +158,7 @@ public static class SDSixel {
     }
 }
 '@
+    Add-Type -TypeDefinition $sixelSource -ReferencedAssemblies $drawingAssembly
 }
 
 function Write-At([int]$X,[int]$Y,[string]$Text) {
