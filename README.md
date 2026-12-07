@@ -17,23 +17,13 @@ SteamDrive does not install Steam or copy game files to the USB. Games must alre
 
 ## Install
 
-Open Windows PowerShell and run this bootstrap command:
+Open Windows PowerShell and run:
 
 ```powershell
-$p = Join-Path $env:TEMP 'SteamDrive-Setup.ps1'
-
-try {
-    $source = irm 'https://raw.githubusercontent.com/raiyan-510/SteamDrive/main/Setup-SteamDrive.ps1'
-    [IO.File]::WriteAllText($p, [string]$source, [Text.UTF8Encoding]::new($true))
-
-    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $p
-}
-finally {
-    Remove-Item $p -Force -ErrorAction SilentlyContinue
-}
+irm https://raw.githubusercontent.com/raiyan-510/SteamDrive/main/Setup-SteamDrive.ps1 | iex
 ```
 
-**Do not pipe the script directly into `iex`.** The installer needs to run from a saved script file so it can copy itself onto the selected USB drive.
+The installer detects that it was launched from memory, downloads a temporary script copy, and runs that copy as a file. This gives it the script path required to install itself onto the selected USB drive. The temporary copy is removed after installation completes.
 
 During installation:
 
