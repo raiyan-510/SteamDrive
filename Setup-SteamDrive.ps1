@@ -318,7 +318,7 @@ function Start-GameLauncher {
                 Write-At 2 3 ($esc+'[38;2;100;190;255mYOUR LIBRARY'+$esc+'[0m')
                 Write-At $rightX 3 ($esc+'[38;2;100;190;255mGAME DETAILS'+$esc+'[0m')
                 for ($y=4;$y -lt $height-4;$y++) { Write-At ($listWidth+2) $y '|' }
-                Write-At 2 ($height-3) ($esc+'[1;38;2;255;205;90m↑/↓'+$esc+'[0m Navigate   '+$esc+'[1;38;2;255;205;90mENTER'+$esc+'[0m Launch   '+$esc+'[1;38;2;255;205;90mR'+$esc+'[0m Refresh   '+$esc+'[1;38;2;255;205;90mQ'+$esc+'[0m Exit')
+                Write-At 2 ($height-3) ($esc+'[1;38;2;255;205;90mUP/DOWN'+$esc+'[0m Navigate   '+$esc+'[1;38;2;255;205;90mENTER'+$esc+'[0m Launch   '+$esc+'[1;38;2;255;205;90mR'+$esc+'[0m Refresh   '+$esc+'[1;38;2;255;205;90mQ'+$esc+'[0m Exit')
                 Write-At 2 ($height-2) ("-"*($width-4))
                 $lastWidth=$width;$lastHeight=$height;$oldSelected=-1;$lastArtApp=''
             }
