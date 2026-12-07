@@ -4,7 +4,7 @@ Supports direct file execution and irm | iex bootstrap invocation.
 No USB formatting, repartitioning, or deletion of unrelated files.
 #>
 [CmdletBinding()]
-param([ValidateSet('Install','Launch')][string]$Mode='Install')
+param([ValidateSet('Install','Launch')][string]$Mode='Install',[switch]$BootstrapChild)
 $MinimumPowerShellVersion = [version]'5.1'
 $CurrentPowerShellVersion = $PSVersionTable.PSVersion
 if ($CurrentPowerShellVersion -lt $MinimumPowerShellVersion) {
@@ -27,16 +27,16 @@ $PSExe=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe
 $scriptFileAvailable = ![string]::IsNullOrWhiteSpace($PSCommandPath) -and
     (Test-Path -LiteralPath $PSCommandPath -PathType Leaf) -and
     ([IO.Path]::GetFileName($PSCommandPath) -ieq 'Setup-SteamDrive.ps1')
-if ($Mode -eq 'Install' -and !$scriptFileAvailable) {
+if ($Mode -eq 'Install' -and !$scriptFileAvailable -and !$BootstrapChild) {
     $bootstrapDir = Join-Path ([IO.Path]::GetTempPath()) ('SteamDrive-Setup-' + [Guid]::NewGuid().ToString('N'))
     $bootstrapPath = Join-Path $bootstrapDir 'Setup-SteamDrive.ps1'
     try {
         New-Item -ItemType Directory -Path $bootstrapDir -Force | Out-Null
-        Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/raiyan-510/SteamDrive/1308b42afe5186cef520ac945d54db97386e7bb7/Setup-SteamDrive.ps1' -OutFile $bootstrapPath -UseBasicParsing -TimeoutSec 30
+        Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/raiyan-510/SteamDrive/main/Setup-SteamDrive.ps1?v=0da03049-child-bootstrap' -OutFile $bootstrapPath -UseBasicParsing -TimeoutSec 30
         if (!(Test-Path -LiteralPath $bootstrapPath) -or (Get-Item -LiteralPath $bootstrapPath).Length -lt 1024) {
             throw 'The SteamDrive installer could not be downloaded correctly.'
         }
-        & $bootstrapPath -Mode Install
+        & $bootstrapPath -Mode Install -BootstrapChild
         return
     } finally {
         Remove-Item -LiteralPath $bootstrapDir -Recurse -Force -ErrorAction SilentlyContinue
