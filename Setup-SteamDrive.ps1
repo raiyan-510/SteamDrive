@@ -14,7 +14,7 @@ if ($CurrentPowerShellVersion -lt $MinimumPowerShellVersion) {
     [Console]::WriteLine('Current version: ' + $CurrentPowerShellVersion.ToString())
     [Console]::WriteLine('Required version: ' + $MinimumPowerShellVersion.ToString() + ' or higher')
     [Console]::WriteLine('')
-    [Console]::WriteLine('Please upgrade your PowerShell version to continue.')
+    [Console]::WriteLine('Please upgrade to PowerShell 5.1 or higher to continue.')
     [Console]::WriteLine('SteamDrive cannot start.')
     exit 1
 }
