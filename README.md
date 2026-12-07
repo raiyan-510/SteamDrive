@@ -74,6 +74,31 @@ After installation, safely eject and reconnect the USB drive to test automatic d
 
 The terminal must be at least **70 columns by 22 rows**. Artwork rendering additionally depends on the terminal capability detected by the current release.
 
+## Screenshots
+
+### SteamDrive in action
+
+**Forza Horizon 5**
+
+![SteamDrive displaying Forza Horizon 5 with its cover artwork](assets/forza-horizon-5.png)
+
+**Euro Truck Simulator 2**
+
+![SteamDrive displaying Euro Truck Simulator 2 with its cover artwork](assets/euro-truck-simulator-2.png)
+
+### Installation
+
+![SteamDrive USB installer showing the selected USB volume and successful installation](assets/installation.png)
+
+### Interface details
+
+<p align="center">
+  <img src="assets/library-panel.png" alt="SteamDrive game library panel" width="48%">
+  <img src="assets/game-details-ets2.png" alt="SteamDrive Euro Truck Simulator 2 game details and cover artwork" width="48%">
+</p>
+
+![SteamDrive artwork cache status showing all eight artwork items ready](assets/artwork-cache-status.png)
+
 ## USB and data safety
 
 - SteamDrive writes its launcher and marker only inside its own folder on the selected USB volume.
