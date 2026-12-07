@@ -181,7 +181,15 @@ function Start-ArtworkPreload($Games) {
         $script:ArtworkPool.Open()
         $script:ArtworkTasks=New-Object 'System.Collections.Generic.List[object]'
     }
-    if ($script:SixelAvailable) { try { Initialize-SixelRenderer } catch { $script:SixelAvailable=$false } }
+    if ($script:SixelAvailable) {
+        try {
+            Initialize-SixelRenderer
+            Write-Log 'Sixel encoder initialized successfully.'
+        } catch {
+            Write-Log ('Sixel initialization failed: ' + $_.Exception.ToString())
+            $script:SixelAvailable = $false
+        }
+    }
     foreach ($game in $Games) {
         $path=Get-ArtworkPath $game.AppId
         $sixelPath=$path+'.sixel'
@@ -206,10 +214,13 @@ function Start-ArtworkPreload($Games) {
                         $sixelTmp=$target+'.sixel.download'
                         [IO.File]::WriteAllBytes($sixelTmp,$payload)
                         Move-Item -LiteralPath $sixelTmp -Destination ($target+'.sixel') -Force
-                    } catch {}
+                    } catch {
+                        throw
+                    }
                 }
             } catch {
                 if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
+                throw
             }
         }).AddArgument([string]$game.AppId).AddArgument($path).AddArgument([bool]$script:SixelAvailable)
         $handle=$ps.BeginInvoke()
@@ -221,7 +232,14 @@ function Update-ArtworkTasks {
     for ($i=$script:ArtworkTasks.Count-1;$i -ge 0;$i--) {
         $task=$script:ArtworkTasks[$i]
         if ($task.Handle.IsCompleted) {
-            try { $task.PowerShell.EndInvoke($task.Handle) } catch {}
+            try {
+                [void]$task.PowerShell.EndInvoke($task.Handle)
+            } catch {
+                Write-Log ('Artwork worker completion failed for ' + $task.AppId + ': ' + $_.Exception.ToString())
+            }
+            foreach ($workerError in @($task.PowerShell.Streams.Error)) {
+                Write-Log ('Artwork worker failed for ' + $task.AppId + ': ' + $workerError.ToString())
+            }
             $task.PowerShell.Dispose()
             $script:ArtworkTasks.RemoveAt($i)
         }
