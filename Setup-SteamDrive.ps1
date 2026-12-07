@@ -32,11 +32,13 @@ if ($Mode -eq 'Install' -and !$scriptFileAvailable -and !$BootstrapChild) {
     $bootstrapPath = Join-Path $bootstrapDir 'Setup-SteamDrive.ps1'
     try {
         New-Item -ItemType Directory -Path $bootstrapDir -Force | Out-Null
-        Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/raiyan-510/SteamDrive/main/Setup-SteamDrive.ps1?v=0da03049-child-bootstrap' -OutFile $bootstrapPath -UseBasicParsing -TimeoutSec 30
+        Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/raiyan-510/SteamDrive/main/Setup-SteamDrive.ps1?v=1a3f1baf-execution-policy' -OutFile $bootstrapPath -UseBasicParsing -TimeoutSec 30
         if (!(Test-Path -LiteralPath $bootstrapPath) -or (Get-Item -LiteralPath $bootstrapPath).Length -lt 1024) {
             throw 'The SteamDrive installer could not be downloaded correctly.'
         }
-        & $bootstrapPath -Mode Install -BootstrapChild
+        # Run the temporary child with process-scoped policy bypass; never change the user's persistent policy.
+        & $PSExe -NoLogo -NoProfile -ExecutionPolicy Bypass -File $bootstrapPath -Mode Install -BootstrapChild
+        if ($LASTEXITCODE -ne 0) { throw ('SteamDrive installer process failed with exit code ' + $LASTEXITCODE) }
         return
     } finally {
         Remove-Item -LiteralPath $bootstrapDir -Recurse -Force -ErrorAction SilentlyContinue
