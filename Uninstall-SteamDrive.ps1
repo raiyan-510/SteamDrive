@@ -46,7 +46,7 @@ function Get-SteamDriveStartupEntries {
                     $shortcut.Arguments -match '(?i)-EncodedCommand\s+([A-Za-z0-9+/=]+)') {
                     $encoded = $Matches[1]
                     $command = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($encoded))
-                    if ($command -match "\$id\s*=\s*'([0-9a-fA-F-]{36})'") {
+                    if ($command -match ([regex]::Escape('$id') + "\s*=\s*'([0-9a-fA-F-]{36})'")) {
                         [pscustomobject]@{
                             Path = $file.FullName
                             Name = $file.Name
@@ -115,7 +115,7 @@ function Stop-SteamDriveWatchers($Entries) {
                 if ($process.CommandLine -match '(?i)-EncodedCommand\s+([A-Za-z0-9+/=]+)') {
                     $decoded = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1]))
                     $escapedId = [regex]::Escape($entry.DeviceId)
-                    if ($decoded -match ("(?i)\$id\s*=\s*'" + $escapedId + "'") -and
+                    if ($decoded -match ("(?i)" + [regex]::Escape('$id') + "\s*=\s*'" + $escapedId + "'") -and
                         $decoded -match 'Watcher started') {
                         Stop-Process -Id $process.ProcessId -Force -ErrorAction Stop
                         $stopped++
