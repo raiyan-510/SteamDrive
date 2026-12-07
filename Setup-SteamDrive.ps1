@@ -1,6 +1,6 @@
 <#
-SteamDrive 1.2.1. Single-file Windows PowerShell 5.1+ installer and USB launcher.
-Use the published bootstrap to save this script to TEMP before invoking it.
+SteamDrive 1.2.2. Single-file Windows PowerShell 5.1+ installer and USB launcher.
+Supports direct file execution and irm | iex bootstrap invocation.
 No USB formatting, repartitioning, or deletion of unrelated files.
 #>
 [CmdletBinding()]
@@ -19,8 +19,27 @@ if ($CurrentPowerShellVersion -lt $MinimumPowerShellVersion) {
     exit 1
 }
 $ErrorActionPreference='Stop'
-$AppFolder='SteamUSBLauncher';$AppScript='SteamUSBLauncher.ps1';$MarkerFile='device.json';$AppVersion='1.2.2'
+$AppFolder='SteamUSBLauncher';$AppScript='SteamUSBLauncher.ps1';$MarkerFile='device.json';$AppVersion='1.2.3'
 $PSExe=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+
+# Invoke-Expression does not provide a reliable script-file path. Re-fetch this
+# published script to TEMP, then invoke the file so the installer can copy itself.
+$scriptFileAvailable = ![string]::IsNullOrWhiteSpace($PSCommandPath) -and
+    (Test-Path -LiteralPath $PSCommandPath -PathType Leaf) -and
+    ([IO.Path]::GetFileName($PSCommandPath) -ieq 'Setup-SteamDrive.ps1')
+if ($Mode -eq 'Install' -and !$scriptFileAvailable) {
+    $bootstrapPath = Join-Path ([IO.Path]::GetTempPath()) ('SteamDrive-Setup-' + [Guid]::NewGuid().ToString('N') + '.ps1')
+    try {
+        Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/raiyan-510/SteamDrive/main/Setup-SteamDrive.ps1' -OutFile $bootstrapPath -UseBasicParsing -TimeoutSec 30
+        if (!(Test-Path -LiteralPath $bootstrapPath) -or (Get-Item -LiteralPath $bootstrapPath).Length -lt 1024) {
+            throw 'The SteamDrive installer could not be downloaded correctly.'
+        }
+        & $bootstrapPath -Mode Install
+        return
+    } finally {
+        Remove-Item -LiteralPath $bootstrapPath -Force -ErrorAction SilentlyContinue
+    }
+}
 $StateDir=Join-Path $env:LOCALAPPDATA 'SteamDrive';$LogFile=Join-Path $StateDir 'watcher.log'
 
 function Write-Log([string]$Message) {try {if (!(Test-Path $StateDir)) {New-Item -ItemType Directory -Path $StateDir -Force|Out-Null};Add-Content -LiteralPath $LogFile -Value ("[{0}] {1}" -f (Get-Date -Format s),$Message)} catch {}}
