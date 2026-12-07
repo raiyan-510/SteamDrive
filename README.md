@@ -238,14 +238,23 @@ This means artwork does not need to be downloaded again when it is already cache
 
 ## Uninstall
 
-SteamDrive does not include a separate uninstaller yet. To remove it:
+A separate uninstaller is included: `Uninstall-SteamDrive.ps1`.
 
-1. Remove the `SteamDrive-XXXXXXXX.lnk` shortcut from the current Windows user's Startup folder.
-2. Stop the background watcher PowerShell process for this installation.
-3. Delete the `SteamUSBLauncher` folder from the USB drive.
-4. Optionally delete `%LOCALAPPDATA%\SteamDrive` to remove local artwork, logs, and application data.
+Run it from Windows PowerShell as the same Windows user who installed SteamDrive:
 
-Do not delete unrelated files or partitions from the USB drive.
+```powershell
+irm https://raw.githubusercontent.com/raiyan-510/SteamDrive/main/Uninstall-SteamDrive.ps1 | iex
+```
+
+The uninstaller detects SteamDrive startup shortcuts and connected USB installations. It lets you choose whether to:
+
+- Remove SteamDrive startup shortcuts and stop matching watcher processes.
+- Remove the `SteamUSBLauncher` folder from detected USB drives.
+- Remove local artwork, logs, and application data from `%LOCALAPPDATA%\SteamDrive`.
+
+Each cleanup category is optional, and the script requires you to type `UNINSTALL` before making changes. USB cleanup is limited to the verified `SteamUSBLauncher` folder. Steam, installed games, unrelated USB files, and unrelated startup entries are not targeted.
+
+Only currently connected USB installations can be detected for USB-folder cleanup. Reconnect a drive before running the uninstaller if you also want its launcher folder removed.
 
 ## Project information
 
