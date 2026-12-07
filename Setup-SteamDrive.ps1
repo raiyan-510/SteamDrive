@@ -1,13 +1,25 @@
-#requires -Version 5.1
 <#
-SteamDrive 1.2. Single-file Windows PowerShell 5.1 installer and USB launcher.
+SteamDrive 1.2.1. Single-file Windows PowerShell 5.1+ installer and USB launcher.
 Use the published bootstrap to save this script to TEMP before invoking it.
 No USB formatting, repartitioning, or deletion of unrelated files.
 #>
 [CmdletBinding()]
 param([ValidateSet('Install','Launch')][string]$Mode='Install')
+$MinimumPowerShellVersion = [version]'5.1'
+$CurrentPowerShellVersion = $PSVersionTable.PSVersion
+if ($CurrentPowerShellVersion -lt $MinimumPowerShellVersion) {
+    [Console]::WriteLine('STEAMDRIVE')
+    [Console]::WriteLine('')
+    [Console]::WriteLine('Your PowerShell version is too old.')
+    [Console]::WriteLine('Current version: ' + $CurrentPowerShellVersion.ToString())
+    [Console]::WriteLine('Required version: ' + $MinimumPowerShellVersion.ToString() + ' or higher')
+    [Console]::WriteLine('')
+    [Console]::WriteLine('Please upgrade your PowerShell version to continue.')
+    [Console]::WriteLine('SteamDrive cannot start.')
+    exit 1
+}
 $ErrorActionPreference='Stop'
-$AppFolder='SteamUSBLauncher';$AppScript='SteamUSBLauncher.ps1';$MarkerFile='device.json';$AppVersion='1.2.0'
+$AppFolder='SteamUSBLauncher';$AppScript='SteamUSBLauncher.ps1';$MarkerFile='device.json';$AppVersion='1.2.1'
 $PSExe=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $StateDir=Join-Path $env:LOCALAPPDATA 'SteamDrive';$LogFile=Join-Path $StateDir 'watcher.log'
 
@@ -296,7 +308,7 @@ function Start-GameLauncher {
                     $artFile=Get-ArtworkPath $game.AppId
                     if (Test-Path -LiteralPath $artFile) {
                         if (!$script:SixelAvailable) {
-                            Write-At $rightX 9 'Artwork cached. Preview requires Windows Terminal 1.22+ with Sixel support.'
+                            Write-At $rightX 9 'Artwork preview is unavailable.'
                         } elseif ($rightWidth*8 -lt 460 -or ($height-14)*16 -lt 215) {
                             Write-At $rightX 9 'Enlarge the terminal to display the full artwork.'
                         } else {
