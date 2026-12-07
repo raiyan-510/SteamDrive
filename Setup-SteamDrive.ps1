@@ -32,7 +32,7 @@ if ($Mode -eq 'Install' -and !$scriptFileAvailable) {
     $bootstrapPath = Join-Path $bootstrapDir 'Setup-SteamDrive.ps1'
     try {
         New-Item -ItemType Directory -Path $bootstrapDir -Force | Out-Null
-        Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/raiyan-510/SteamDrive/main/Setup-SteamDrive.ps1' -OutFile $bootstrapPath -UseBasicParsing -TimeoutSec 30
+        Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/raiyan-510/SteamDrive/main/Setup-SteamDrive.ps1?v=4a7ec9a' -OutFile $bootstrapPath -UseBasicParsing -TimeoutSec 30
         if (!(Test-Path -LiteralPath $bootstrapPath) -or (Get-Item -LiteralPath $bootstrapPath).Length -lt 1024) {
             throw 'The SteamDrive installer could not be downloaded correctly.'
         }
