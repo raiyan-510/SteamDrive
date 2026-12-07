@@ -1,141 +1,271 @@
-# SteamDrive
+<!--
+  SteamDrive README
+  Product overview, real installation behaviour, and screenshot showcase.
+-->
 
-**Turn a selected USB drive into a portable, keyboard-controlled Steam game launcher.**
+<div align="center">
 
-SteamDrive is a single-file Windows PowerShell launcher. It discovers games installed through Steam, displays a terminal-based library, downloads cover artwork in the background, and can automatically open when its registered USB drive is connected.
+# STEAMDRIVE
 
-## Requirements
+### Your Steam library. One USB away.
+
+A keyboard-driven Steam game launcher that lives on a USB drive.
+Connect your registered drive, open your library, and launch games already installed on the PC.
+
+<br>
+
+**Portable launcher · Automatic USB detection · Terminal interface · Background artwork**
+
+<br>
+
+</div>
+
+---
+
+## The idea
+
+SteamDrive turns a selected USB data drive into a convenient launcher for your existing Steam library.
+
+Instead of searching through Steam every time, SteamDrive gives you a focused, keyboard-controlled library. It detects games installed on the computer, displays their details and cover artwork, and launches your selection through Steam.
+
+The launcher is stored on your USB drive. A small background watcher on your Windows account detects when that registered drive is connected and opens SteamDrive automatically.
+
+> **Important:** SteamDrive does not make Steam games portable. Your games must already be installed on the computer you are using. It does not copy game files to the USB drive or install Steam for you.
+
+## See SteamDrive
+
+<div align="center">
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/forza-horizon-5.png" alt="SteamDrive displaying Forza Horizon 5 in the game library" width="100%">
+      <sub><strong>FORZA HORIZON 5</strong></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/euro-truck-simulator-2.png" alt="SteamDrive displaying Euro Truck Simulator 2 in the game library" width="100%">
+      <sub><strong>EURO TRUCK SIMULATOR 2</strong></sub>
+    </td>
+  </tr>
+</table>
+
+<sub>The library interface, game selection, and cover-art preview.</sub>
+
+</div>
+
+### A closer look
+
+SteamDrive uses a two-panel terminal layout. Your installed games appear in the library panel, while the details panel shows information about the selected title.
+
+<div align="center">
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/library-panel.png" alt="SteamDrive library panel showing installed Steam games" width="100%">
+      <sub><strong>YOUR LIBRARY</strong></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/game-details-ets2.png" alt="SteamDrive game details panel with Euro Truck Simulator 2 artwork" width="100%">
+      <sub><strong>GAME DETAILS</strong></sub>
+    </td>
+  </tr>
+</table>
+
+</div>
+
+## What happens when you install it?
+
+The installer prepares the USB drive and your current Windows user account. Here is what it configures:
+
+| Location | What SteamDrive adds |
+|---|---|
+| Selected USB drive | A `SteamUSBLauncher` folder containing the launcher and a device identity marker |
+| Windows Startup folder | A shortcut that starts the USB-insertion watcher when you sign in |
+| `%LOCALAPPDATA%\SteamDrive` | Watcher logs and local application data |
+| `%LOCALAPPDATA%\SteamDrive\Artwork` | Downloaded game cover artwork |
+
+After installation:
+
+1. Safely eject the USB drive.
+2. Reconnect that same registered USB drive.
+3. The background watcher detects it and opens SteamDrive.
+4. SteamDrive scans accessible Steam library folders.
+5. Select a game and press **Enter** to request its launch through Steam.
+
+The watcher is configured for the Windows user account where you install SteamDrive. To get automatic USB detection on another PC or Windows account, run the installer there too.
+
+### What it does not do
+
+- It does not copy, move, or install your Steam games.
+- It does not install or replace the Steam client.
+- It does not format, repartition, or erase the USB drive.
+- It does not create a system-wide Windows service.
+- It does not make locally cached artwork or the watcher follow you automatically to another PC.
+
+## Installation
+
+### Requirements
 
 - Windows 10 or newer.
-- Windows PowerShell **5.1 or newer**.
-- Steam installed on the PC, with its library folders accessible.
-- A writable USB data volume.
+- Windows PowerShell 5.1 or newer.
+- Steam installed, with its library folders accessible.
+- A writable USB data volume with at least 512 MB available.
 - Internet access for downloading game artwork.
-- Windows Terminal 1.22 or newer for the artwork-rendering path currently detected by SteamDrive. Without a detected compatible terminal, the launcher can still run, but artwork previews are unavailable.
+- Windows Terminal 1.22 or newer for the artwork-preview rendering path.
 
-SteamDrive does not install Steam or copy game files to the USB. Games must already be installed on the computer running the launcher.
+SteamDrive can still launch games without a compatible artwork-rendering terminal. In that case, the cover-art preview is unavailable.
 
-## Install
+### 1. Run the installer
 
-Open **Windows PowerShell normally, without Run as administrator**, and run:
+Connect the USB drive. Open **Windows PowerShell normally**. Administrator privileges are not required.
+
+Copy and run:
 
 ```powershell
 irm https://raw.githubusercontent.com/raiyan-510/SteamDrive/main/Setup-SteamDrive.ps1 | iex
 ```
 
-Administrator privileges are not required. SteamDrive installs files only in its own folder on the selected USB volume and creates its startup shortcut in the current Windows user's Startup folder.
+The command downloads and runs the installer. When started this way, SteamDrive creates a temporary script copy so it can install the launcher as a file. That temporary copy is removed after the installation process finishes.
 
-If PowerShell reports that script execution is disabled, run the following command in a normal Windows PowerShell window, confirm with `Y` if prompted, and then run the SteamDrive install command again:
+### 2. Select your USB drive
 
-```powershell
-Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+The installer lists eligible writable USB data volumes. Check the displayed drive letter, volume label, capacity, and disk information before selecting one.
+
+### 3. Confirm the installation
+
+Type:
+
+```text
+INSTALL
 ```
 
-This sets the policy for your Windows user account only; it does not require administrator privileges or change the policy for other users. `RemoteSigned` allows local scripts to run and requires downloaded scripts to be signed or explicitly unblocked. If `MachinePolicy` or `UserPolicy` is enforced by an organization, that policy may override this setting.
+SteamDrive creates its own folder on the selected USB volume. It does not format the drive or delete unrelated files.
 
-The installer detects that it was launched from memory, downloads a temporary script copy, and runs that copy as a file. This gives it the script path required to install itself onto the selected USB drive. The temporary copy is removed after installation completes.
+<div align="center">
 
-During installation:
+<img src="assets/installation.png" alt="SteamDrive installer showing USB volume selection and installation" width="85%">
 
-1. Select the intended USB **data volume** from the eligible writable USB volumes.
-2. Check the displayed drive letter, label, capacity, and disk information.
-3. Type `INSTALL` to confirm.
+<sub><strong>THE INSTALLER</strong> · Select and confirm the intended USB data volume.</sub>
 
-SteamDrive creates its own `SteamUSBLauncher` folder on the selected volume. It does not format or repartition the USB drive, and it does not delete unrelated files.
+</div>
 
-## What installation configures
+### 4. Test USB detection
 
-- Copies the PowerShell launcher onto the selected USB drive.
-- Writes a device marker used to identify that specific USB volume.
-- Creates a Windows Startup shortcut for a background USB-insertion watcher.
-- Starts the watcher immediately.
-- Keeps watcher logs under `%LOCALAPPDATA%\\SteamDrive\\watcher.log`.
+When installation finishes, safely eject the USB drive and reconnect it. The watcher should detect the registered device and open the launcher.
 
-After installation, safely eject and reconnect the USB drive to test automatic detection. The watcher checks for the registered USB and opens the launcher when it is detected. The watcher runs on that Windows user account; installation must be repeated on another PC if automatic startup detection is wanted there.
+## Using the launcher
 
-## Launcher features
-
-- Discovers installed Steam games from Steam library folders and `appmanifest_*.acf` files.
-- Shows a two-panel terminal interface: **YOUR LIBRARY** and **GAME DETAILS**.
-- Displays each selected game's name, App ID, library path, and cover artwork when supported.
-- Downloads artwork and converts it in background PowerShell runspaces.
-- Stores artwork in the local Windows cache at `%LOCALAPPDATA%\\SteamDrive\\Artwork`.
-- Refreshes the discovered library without restarting the launcher.
-- Launches the selected game through Steam.
-
-### Keyboard controls
+SteamDrive is designed for keyboard navigation.
 
 | Key | Action |
-|---|---|
-| `↑` / `↓` | Navigate the game library |
-| `Enter` | Launch the selected game |
-| `R` | Refresh the Steam library |
-| `Q` / `Esc` | Exit |
+|:---:|---|
+| `↑` / `↓` | Move through your game library |
+| `Enter` | Launch the selected game through Steam |
+| `R` | Refresh the discovered Steam library |
+| `Q` / `Esc` | Exit SteamDrive |
 
-The terminal must be at least **70 columns by 22 rows**. Artwork rendering additionally depends on the terminal capability detected by the current release.
+The terminal must be at least **70 columns wide and 22 rows high**.
 
-## Screenshots
+### Artwork and local cache
 
-### SteamDrive in action
+SteamDrive downloads game header artwork in the background, using a small pool of PowerShell runspaces. Artwork is stored locally on the current PC at:
 
-**Forza Horizon 5**
+```text
+%LOCALAPPDATA%\SteamDrive\Artwork
+```
 
-![SteamDrive displaying Forza Horizon 5 with its cover artwork](assets/forza-horizon-5.png)
+This means artwork does not need to be downloaded again when it is already cached on that PC. The cache is local to the Windows user and computer, not stored on the USB drive.
 
-**Euro Truck Simulator 2**
+<div align="center">
 
-![SteamDrive displaying Euro Truck Simulator 2 with its cover artwork](assets/euro-truck-simulator-2.png)
+<img src="assets/artwork-cache-status.png" alt="SteamDrive artwork cache status showing downloaded artwork items" width="75%">
 
-### Installation
+<sub><strong>BACKGROUND ARTWORK CACHE</strong> · Artwork downloads and preparation happen separately from library navigation.</sub>
 
-![SteamDrive USB installer showing the selected USB volume and successful installation](assets/installation.png)
+</div>
 
-### Interface details
+## Why use SteamDrive?
 
-<p align="center">
-  <img src="assets/library-panel.png" alt="SteamDrive game library panel" width="48%">
-  <img src="assets/game-details-ets2.png" alt="SteamDrive Euro Truck Simulator 2 game details and cover artwork" width="48%">
-</p>
+**A dedicated game launcher on your USB drive.** Keep the launcher with your drive instead of looking for a separate script or shortcut on every computer.
 
-![SteamDrive artwork cache status showing all eight artwork items ready](assets/artwork-cache-status.png)
+**Less navigation.** Browse detected Steam games in one focused interface and launch the selected title with a key press.
 
-## USB and data safety
+**Automatic detection.** Reconnect the registered USB drive and the Windows watcher can open the launcher for you.
 
-- SteamDrive writes its launcher and marker only inside its own folder on the selected USB volume.
-- It does not format, repartition, or erase the USB drive.
-- It does not move or copy installed Steam games.
-- Game discovery and artwork caching happen separately on each PC.
-- The startup watcher is configured per Windows user account and is not stored as a portable background service on the USB.
+**A visual library.** Game details and cached cover artwork make the terminal interface easier to navigate.
+
+**No unnecessary drive changes.** SteamDrive creates its own folder and does not format the USB drive or touch unrelated files.
 
 ## Troubleshooting
 
-**No eligible USB volume appears**
-- Make sure the USB data partition is mounted, writable, and at least 512 MB.
-- EFI/system volumes and volumes labelled `VTOYEFI`, `EFI`, or `SYSTEM` are excluded.
+<details>
+<summary><strong>No eligible USB volume appears</strong></summary>
 
-**No games appear**
-- Confirm Steam is installed and has accessible library folders.
-- Confirm the games are installed, not merely present in the Steam account.
+- Make sure the USB data partition is mounted and writable.
+- The volume must be at least 512 MB.
+- EFI and system volumes are excluded. Volumes labelled `VTOYEFI`, `EFI`, or `SYSTEM` are also excluded.
 
-**Artwork preview is unavailable**
-- Confirm Windows Terminal is installed and the current release detects a compatible version.
-- Artwork download requires internet access. A successful cache download alone does not prove the terminal can render the preview.
+</details>
 
-**Automatic launch does not happen**
-- Confirm the Windows Startup shortcut exists.
-- Check `%LOCALAPPDATA%\\SteamDrive\\watcher.log`.
-- Confirm the connected USB is the same registered device and volume used during installation.
+<details>
+<summary><strong>No games appear</strong></summary>
+
+- Confirm Steam is installed.
+- Confirm the Steam library folders are accessible.
+- Make sure the games are installed on this PC. Games that only exist in your Steam account are not detected as installed games.
+
+</details>
+
+<details>
+<summary><strong>Artwork preview is unavailable</strong></summary>
+
+- Confirm Windows Terminal is installed and that SteamDrive detects a compatible version.
+- The artwork preview requires the supported terminal rendering path.
+- Internet access is required to download artwork. A downloaded cache image by itself does not guarantee that the terminal can render it.
+
+</details>
+
+<details>
+<summary><strong>The USB reconnect does not open SteamDrive</strong></summary>
+
+- Confirm the USB drive is the same registered device and volume used during installation.
+- Confirm the SteamDrive shortcut exists in the current Windows user's Startup folder.
+- Check the watcher log at `%LOCALAPPDATA%\SteamDrive\watcher.log`.
+- Remember that automatic detection is configured per Windows user account.
+
+</details>
 
 ## Uninstall
 
+SteamDrive does not include a separate uninstaller yet. To remove it:
+
 1. Remove the `SteamDrive-XXXXXXXX.lnk` shortcut from the current Windows user's Startup folder.
 2. Stop the background watcher PowerShell process for this installation.
-3. Delete the `SteamUSBLauncher` folder from the USB volume.
-4. Optionally remove `%LOCALAPPDATA%\\SteamDrive` to clear the local artwork cache and logs.
+3. Delete the `SteamUSBLauncher` folder from the USB drive.
+4. Optionally delete `%LOCALAPPDATA%\SteamDrive` to remove local artwork, logs, and application data.
 
 Do not delete unrelated files or partitions from the USB drive.
 
-## Project
+## Project information
 
-- Repository: https://github.com/raiyan-510/SteamDrive
-- Installer and launcher: `Setup-SteamDrive.ps1`
+| | |
+|---|---|
+| Project | SteamDrive |
+| Current script version | 1.2.3 |
+| Platform | Windows |
+| Runtime | Windows PowerShell 5.1+ |
+| Main file | `Setup-SteamDrive.ps1` |
+| Repository | [raiyan-510/SteamDrive](https://github.com/raiyan-510/SteamDrive) |
+
+---
+
+<div align="center">
+
+**STEAMDRIVE**
+
+*Your library, ready when your drive is.*
+
+[View the repository](https://github.com/raiyan-510/SteamDrive)
+
+</div>
