@@ -1,5 +1,5 @@
 <#
-SteamDrive 1.2.2. Single-file Windows PowerShell 5.1+ installer and USB launcher.
+SteamDrive 1.2.3. Single-file Windows PowerShell 5.1+ installer and USB launcher.
 Supports direct file execution and irm | iex bootstrap invocation.
 No USB formatting, repartitioning, or deletion of unrelated files.
 #>
@@ -28,8 +28,10 @@ $scriptFileAvailable = ![string]::IsNullOrWhiteSpace($PSCommandPath) -and
     (Test-Path -LiteralPath $PSCommandPath -PathType Leaf) -and
     ([IO.Path]::GetFileName($PSCommandPath) -ieq 'Setup-SteamDrive.ps1')
 if ($Mode -eq 'Install' -and !$scriptFileAvailable) {
-    $bootstrapPath = Join-Path ([IO.Path]::GetTempPath()) ('SteamDrive-Setup-' + [Guid]::NewGuid().ToString('N') + '.ps1')
+    $bootstrapDir = Join-Path ([IO.Path]::GetTempPath()) ('SteamDrive-Setup-' + [Guid]::NewGuid().ToString('N'))
+    $bootstrapPath = Join-Path $bootstrapDir 'Setup-SteamDrive.ps1'
     try {
+        New-Item -ItemType Directory -Path $bootstrapDir -Force | Out-Null
         Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/raiyan-510/SteamDrive/main/Setup-SteamDrive.ps1' -OutFile $bootstrapPath -UseBasicParsing -TimeoutSec 30
         if (!(Test-Path -LiteralPath $bootstrapPath) -or (Get-Item -LiteralPath $bootstrapPath).Length -lt 1024) {
             throw 'The SteamDrive installer could not be downloaded correctly.'
@@ -37,7 +39,7 @@ if ($Mode -eq 'Install' -and !$scriptFileAvailable) {
         & $bootstrapPath -Mode Install
         return
     } finally {
-        Remove-Item -LiteralPath $bootstrapPath -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $bootstrapDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 $StateDir=Join-Path $env:LOCALAPPDATA 'SteamDrive';$LogFile=Join-Path $StateDir 'watcher.log'
