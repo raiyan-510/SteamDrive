@@ -36,18 +36,15 @@ The launcher is stored on your USB drive. A small background watcher on your Win
 
 <div align="center">
 
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <img src="assets/forza-horizon-5.png" alt="SteamDrive displaying Forza Horizon 5 in the game library" width="100%">
-      <sub><strong>FORZA HORIZON 5</strong></sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="assets/euro-truck-simulator-2.png" alt="SteamDrive displaying Euro Truck Simulator 2 in the game library" width="100%">
-      <sub><strong>EURO TRUCK SIMULATOR 2</strong></sub>
-    </td>
-  </tr>
-</table>
+<img src="assets/forza-horizon-5.png" alt="SteamDrive displaying Forza Horizon 5 in the game library" width="88%">
+
+<sub><strong>FORZA HORIZON 5</strong></sub>
+
+<br><br>
+
+<img src="assets/euro-truck-simulator-2.png" alt="SteamDrive displaying Euro Truck Simulator 2 in the game library" width="88%">
+
+<sub><strong>EURO TRUCK SIMULATOR 2</strong></sub>
 
 <sub>The library interface, game selection, and cover-art preview.</sub>
 
@@ -59,18 +56,15 @@ SteamDrive uses a two-panel terminal layout. Your installed games appear in the 
 
 <div align="center">
 
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <img src="assets/library-panel.png" alt="SteamDrive library panel showing installed Steam games" width="100%">
-      <sub><strong>YOUR LIBRARY</strong></sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="assets/game-details-ets2.png" alt="SteamDrive game details panel with Euro Truck Simulator 2 artwork" width="100%">
-      <sub><strong>GAME DETAILS</strong></sub>
-    </td>
-  </tr>
-</table>
+<img src="assets/library-panel.png" alt="SteamDrive library panel showing installed Steam games" width="88%">
+
+<sub><strong>YOUR LIBRARY</strong></sub>
+
+<br><br>
+
+<img src="assets/game-details-ets2.png" alt="SteamDrive game details panel with Euro Truck Simulator 2 artwork" width="88%">
+
+<sub><strong>GAME DETAILS</strong></sub>
 
 </div>
 
