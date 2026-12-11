@@ -437,6 +437,47 @@ while ($true) {
 '@
     return $code.Replace('__ID__',$DeviceId).Replace('__VOL__',$VolumeSerial).Replace('__SER__',$DiskSerial).Replace('__UNIQUE__',$DiskUniqueId)
 }
+function Remove-LegacyDeviceWatchers([string]$VolumeIdentity,[string]$DiskSerial,[string]$DiskUniqueId) {
+    $startup=[Environment]::GetFolderPath('Startup')
+    if (!(Test-Path -LiteralPath $startup)) { return }
+    $shell=$null
+    try {
+        $shell=New-Object -ComObject WScript.Shell
+        foreach ($file in (Get-ChildItem -LiteralPath $startup -Filter 'SteamDrive-*.lnk' -File -ErrorAction SilentlyContinue)) {
+            try {
+                $shortcut=$shell.CreateShortcut($file.FullName)
+                if ($shortcut.Description -ne 'SteamDrive USB insertion watcher') { continue }
+                $arguments=[string]$shortcut.Arguments
+                if ($arguments -notmatch '(?i)-EncodedCommand\s+([A-Za-z0-9+/=]+)') { continue }
+                $encoded=$Matches[1]
+                $padded=$encoded
+                while (($padded.Length % 4) -ne 0) { $padded+='=' }
+                $decoded=[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($padded))
+                if (!$decoded.Contains($VolumeIdentity)) { continue }
+                if ($DiskSerial -and !$decoded.Contains($DiskSerial)) { continue }
+                if ($DiskUniqueId -and !$decoded.Contains($DiskUniqueId)) { continue }
+
+                foreach ($process in (Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue)) {
+                    if (!$process.CommandLine -or $process.ProcessId -eq $PID -or
+                        $process.CommandLine.IndexOf($encoded,[StringComparison]::Ordinal) -lt 0) { continue }
+                    try {
+                        $owner=Invoke-CimMethod -InputObject $process -MethodName GetOwner -ErrorAction Stop
+                        if ($owner.ReturnValue -eq 0 -and $owner.User -eq $env:USERNAME) {
+                            Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
+                        }
+                    } catch {}
+                }
+                Remove-Item -LiteralPath $file.FullName -Force -ErrorAction Stop
+                Write-Log ('Removed legacy encoded watcher shortcut: '+$file.Name)
+            } catch {
+                Write-Log ('Legacy watcher cleanup skipped '+$file.Name+': '+$_.Exception.Message)
+            }
+        }
+    } finally {
+        if ($shell) { try { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell) } catch {} }
+    }
+}
+
 function Install-USBLauncher {
     if (!$PSCommandPath -or !(Test-Path -LiteralPath $PSCommandPath)) {throw 'Installer source path unavailable. Use the published one-command bootstrap.'}
     Clear-Host;Write-Host 'STEAMDRIVE 1.2 USB INSTALLER' -ForegroundColor Red;Write-Host ''
@@ -457,6 +498,7 @@ function Install-USBLauncher {
     if (Test-Path $marker) {try {$old=Get-Content $marker -Raw|ConvertFrom-Json;if ($old.VolumeSerial -eq $identity.VolumeSerial -and $old.DiskSerial -eq $identity.DiskSerial) {$deviceId=[string]$old.DeviceId}} catch {}}
     [ordered]@{Version=$AppVersion;DeviceId=$deviceId;VolumeSerial=$identity.VolumeSerial;DiskSerial=$identity.DiskSerial;DiskUniqueId=$identity.DiskUniqueId;Installed=(Get-Date).ToString('o')}|ConvertTo-Json|Set-Content -LiteralPath $marker -Encoding UTF8
     $dest=Join-Path $dir $AppScript;$source=[IO.Path]::GetFullPath($PSCommandPath);if (!$source.Equals([IO.Path]::GetFullPath($dest),[StringComparison]::OrdinalIgnoreCase)) {Copy-Item -LiteralPath $source -Destination $dest -Force}
+    Remove-LegacyDeviceWatchers $identity.VolumeSerial $identity.DiskSerial $identity.DiskUniqueId
     $watch=New-USBWatcher $deviceId $identity.VolumeSerial $identity.DiskSerial $identity.DiskUniqueId;$enc=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($watch))
     $startup=[Environment]::GetFolderPath('Startup');if (!(Test-Path $startup)) {New-Item -ItemType Directory -Path $startup -Force|Out-Null};$link=Join-Path $startup ('SteamDrive-'+$deviceId.Substring(0,8)+'.lnk')
     $shell=New-Object -ComObject WScript.Shell;$sc=$shell.CreateShortcut($link);$sc.TargetPath=$PSExe;$sc.Arguments='-NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand '+$enc;$sc.WorkingDirectory=$env:USERPROFILE;$sc.WindowStyle=7;$sc.Description='SteamDrive USB insertion watcher';$sc.Save()
