@@ -255,7 +255,7 @@ Only currently connected USB installations can be detected for USB-folder cleanu
 | | |
 |---|---|
 | Project | SteamDrive |
-| Current script version | 1.2.3 |
+| Current script version | 1.2.4 |
 | Platform | Windows |
 | Runtime | Windows PowerShell 5.1+ |
 | Main file | `Setup-SteamDrive.ps1` |
