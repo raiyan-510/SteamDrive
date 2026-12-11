@@ -75,7 +75,8 @@ The installer prepares the USB drive and your current Windows user account. Here
 | Location | What SteamDrive adds |
 |---|---|
 | Selected USB drive | A `SteamUSBLauncher` folder containing the launcher and a device identity marker |
-| Windows Startup folder | A shortcut that starts the USB-insertion watcher when you sign in |
+| Windows Startup folder | A short shortcut that starts the local USB-insertion watcher when you sign in |
+| `%LOCALAPPDATA%\SteamDrive\Watchers` | Separate per-device PowerShell watcher scripts |
 | `%LOCALAPPDATA%\SteamDrive` | Watcher logs and local application data |
 | `%LOCALAPPDATA%\SteamDrive\Artwork` | Downloaded game cover artwork |
 
@@ -87,7 +88,7 @@ After installation:
 4. SteamDrive scans accessible Steam library folders.
 5. Select a game and press **Enter** to request its launch through Steam.
 
-The watcher is configured for the Windows user account where you install SteamDrive. To get automatic USB detection on another PC or Windows account, run the installer there too.
+The watcher is installed as a separate PowerShell file under `%LOCALAPPDATA%\SteamDrive\Watchers`; the Startup shortcut contains only a short `-File` reference, not an embedded Base64 copy of the watcher. Reinstalling the same registered USB replaces its watcher file and reuses its device-specific shortcut. The watcher is configured for the Windows user account where you install SteamDrive. To get automatic USB detection on another PC or Windows account, run the installer there too.
 
 ### What it does not do
 
