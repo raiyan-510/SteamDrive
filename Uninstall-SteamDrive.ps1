@@ -34,36 +34,43 @@ function Write-Section([string]$Text) {
 
 function Get-SteamDriveStartupEntries {
     if (!(Test-Path -LiteralPath $Startup)) { return @() }
-
+    $entries = New-Object 'System.Collections.Generic.List[object]'
     $shell = $null
     try {
         $shell = New-Object -ComObject WScript.Shell
         foreach ($file in (Get-ChildItem -LiteralPath $Startup -Filter 'SteamDrive-*.lnk' -File -ErrorAction SilentlyContinue)) {
             try {
                 $shortcut = $shell.CreateShortcut($file.FullName)
-                if ($shortcut.Description -eq 'SteamDrive USB insertion watcher' -and
-                    $shortcut.TargetPath -match '(?i)\\powershell\.exe$' -and
-                    $shortcut.Arguments -match '(?i)-EncodedCommand\s+([A-Za-z0-9+/=]+)') {
-                    $encoded = $Matches[1]
-                    $command = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($encoded))
-                    if ($command -match ([regex]::Escape('$id') + "\s*=\s*'([0-9a-fA-F-]{36})'")) {
-                        [pscustomobject]@{
-                            Path = $file.FullName
-                            Name = $file.Name
-                            DeviceId = $Matches[1]
-                            EncodedCommand = $encoded
-                        }
+                if ($shortcut.Description -ne 'SteamDrive USB insertion watcher' -or $shortcut.TargetPath -notmatch '(?i)\\powershell\.exe$') { continue }
+                $deviceId = $null; $watcherPath = $null; $encodedCommand = $null
+                $arguments = [string]$shortcut.Arguments
+                if ($arguments -match '(?i)-File\s+"([^"]+\.ps1)"') {
+                    $watcherPath = $Matches[1]
+                    $expectedRoot = [IO.Path]::GetFullPath((Join-Path $LocalState 'Watchers')) + [IO.Path]::DirectorySeparatorChar
+                    $fullPath = [IO.Path]::GetFullPath($watcherPath)
+                    if (!$fullPath.StartsWith($expectedRoot, [StringComparison]::OrdinalIgnoreCase)) { continue }
+                    if ([IO.Path]::GetFileName($fullPath) -match '(?i)^SteamDrive-([0-9a-f-]{36})\.ps1$') { $deviceId = $Matches[1] }
+                }
+                elseif ($arguments -match '(?i)-EncodedCommand\s+([A-Za-z0-9+/=]+)') {
+                    $encodedCommand = $Matches[1]
+                    try {
+                        $command = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($encodedCommand))
+                        if ($command -match ([regex]::Escape('$id') + "\s*=\s*'([0-9a-fA-F-]{36})'")) { $deviceId = $Matches[1] }
+                    } catch {
+                        # Legacy shortcuts may contain truncated Base64 commands.
                     }
                 }
+                else { continue }
+                $entries.Add([pscustomobject]@{Path=$file.FullName;Name=$file.Name;DeviceId=$deviceId;WatcherPath=$watcherPath;EncodedCommand=$encodedCommand})
             } catch {
-                Write-Host ('Skipping unreadable startup shortcut: ' + $file.Name) -ForegroundColor DarkYellow
+                Write-Host ('Skipping unreadable startup shortcut: ' + $file.Name + ' (' + $_.Exception.Message + ')') -ForegroundColor DarkYellow
             }
         }
     } finally {
-        if ($shell) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell) }
+        if ($shell) { try { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell) } catch {} }
     }
+    return $entries.ToArray()
 }
-
 function Get-ConnectedSteamDriveInstallations {
     $results = New-Object 'System.Collections.Generic.List[object]'
 
@@ -99,7 +106,7 @@ function Get-ConnectedSteamDriveInstallations {
         }
     }
 
-    return @($results)
+    return $results.ToArray()
 }
 
 function Stop-SteamDriveWatchers($Entries) {
@@ -107,29 +114,32 @@ function Stop-SteamDriveWatchers($Entries) {
         $stopped = 0
         foreach ($process in (Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue)) {
             if (!$process.CommandLine -or $process.ProcessId -eq $PID) { continue }
-
             try {
                 $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwner -ErrorAction Stop
                 if ($owner.ReturnValue -ne 0 -or $owner.User -ne $env:USERNAME) { continue }
-
-                if ($process.CommandLine -match '(?i)-EncodedCommand\s+([A-Za-z0-9+/=]+)') {
-                    $decoded = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1]))
-                    $escapedId = [regex]::Escape($entry.DeviceId)
-                    if ($decoded -match ("(?i)" + [regex]::Escape('$id') + "\s*=\s*'" + $escapedId + "'") -and
-                        $decoded -match 'Watcher started') {
-                        Stop-Process -Id $process.ProcessId -Force -ErrorAction Stop
-                        $stopped++
-                    }
+                $matchesWatcher = $false
+                if ($entry.WatcherPath) {
+                    $quotedPath = [regex]::Escape([IO.Path]::GetFullPath($entry.WatcherPath))
+                    $matchesWatcher = $process.CommandLine -match ('(?i)-File\s+"?' + $quotedPath + '"?')
                 }
+                elseif ($entry.EncodedCommand) {
+                    $matchesWatcher = $process.CommandLine.IndexOf($entry.EncodedCommand, [StringComparison]::Ordinal) -ge 0
+                }
+                elseif ($entry.DeviceId -and $process.CommandLine -match '(?i)-EncodedCommand\s+([A-Za-z0-9+/=]+)') {
+                    try {
+                        $decoded = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1]))
+                        $escapedId = [regex]::Escape($entry.DeviceId)
+                        $matchesWatcher = $decoded -match ("(?i)" + [regex]::Escape('$id') + "\s*=\s*'" + $escapedId + "'") -and $decoded -match 'Watcher started'
+                    } catch {}
+                }
+                if ($matchesWatcher) { Stop-Process -Id $process.ProcessId -Force -ErrorAction Stop; $stopped++ }
             } catch {
-                # A watcher may already have exited between process enumeration and termination.
+                # A watcher may exit between enumeration and termination.
             }
         }
-
         Write-Host ("Stopped {0} watcher process(es) for {1}." -f $stopped, $entry.Name) -ForegroundColor Gray
     }
 }
-
 function Read-YesNo([string]$Prompt, [bool]$Default = $false) {
     $suffix = if ($Default) { '[Y/n]' } else { '[y/N]' }
     $answer = Read-Host "$Prompt $suffix"
