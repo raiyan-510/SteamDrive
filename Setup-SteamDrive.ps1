@@ -1,5 +1,5 @@
 <#
-SteamDrive 1.2.3. Single-file Windows PowerShell 5.1+ installer and USB launcher.
+SteamDrive 1.2.4. Windows PowerShell 5.1+ installer and USB launcher.
 Supports direct file execution and irm | iex bootstrap invocation.
 No USB formatting, repartitioning, or deletion of unrelated files.
 #>
@@ -32,7 +32,7 @@ if ($Mode -eq 'Install' -and !$scriptFileAvailable -and !$BootstrapChild) {
     $bootstrapPath = Join-Path $bootstrapDir 'Setup-SteamDrive.ps1'
     try {
         New-Item -ItemType Directory -Path $bootstrapDir -Force | Out-Null
-        Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/raiyan-510/SteamDrive/main/Setup-SteamDrive.ps1?v=1a3f1baf-execution-policy' -OutFile $bootstrapPath -UseBasicParsing -TimeoutSec 30
+        Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/raiyan-510/SteamDrive/main/Setup-SteamDrive.ps1?v=1.2.4-watcher-file' -OutFile $bootstrapPath -UseBasicParsing -TimeoutSec 30
         if (!(Test-Path -LiteralPath $bootstrapPath) -or (Get-Item -LiteralPath $bootstrapPath).Length -lt 1024) {
             throw 'The SteamDrive installer could not be downloaded correctly.'
         }
