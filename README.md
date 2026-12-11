@@ -28,7 +28,7 @@ SteamDrive turns a selected USB data drive into a convenient launcher for your e
 
 Instead of searching through Steam every time, SteamDrive gives you a focused, keyboard-controlled library. It detects games installed on the computer, displays their details and cover artwork, and launches your selection through Steam.
 
-The launcher is stored on your USB drive. A small background watcher on your Windows account detects when that registered drive is connected and opens SteamDrive automatically.
+The launcher is stored on your USB drive. A small background watcher on your Windows account detects when that registered drive is connected and opens SteamDrive automatically. The repository includes the [USB folder files](USB/) for inspection, including the launcher script and an example device marker.
 
 > **Important:** SteamDrive does not make Steam games portable. Your games must already be installed on the computer you are using. It does not copy game files to the USB drive or install Steam for you.
 
