@@ -501,10 +501,20 @@ function Install-USBLauncher {
     $dest=Join-Path $dir $AppScript;$source=[IO.Path]::GetFullPath($PSCommandPath);if (!$source.Equals([IO.Path]::GetFullPath($dest),[StringComparison]::OrdinalIgnoreCase)) {Copy-Item -LiteralPath $source -Destination $dest -Force}
     Remove-LegacyDeviceWatchers $identity.VolumeSerial $identity.DiskSerial $identity.DiskUniqueId
     $watch=New-USBWatcher $deviceId $identity.VolumeSerial $identity.DiskSerial $identity.DiskUniqueId
-    Remove-LegacyDeviceWatchers $identity.VolumeSerial $identity.DiskSerial $identity.DiskUniqueId
     $watcherDir=Join-Path $StateDir 'Watchers'
     if (!(Test-Path -LiteralPath $watcherDir)) {New-Item -ItemType Directory -Path $watcherDir -Force|Out-Null}
     $watcherPath=Join-Path $watcherDir ('SteamDrive-'+$deviceId+'.ps1')
+    $watcherPathPattern=[regex]::Escape([IO.Path]::GetFullPath($watcherPath))
+    foreach ($process in (Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue)) {
+        if (!$process.CommandLine -or $process.ProcessId -eq $PID -or
+            $process.CommandLine -notmatch ('(?i)-File\s+"?' + $watcherPathPattern + '"?')) { continue }
+        try {
+            $owner=Invoke-CimMethod -InputObject $process -MethodName GetOwner -ErrorAction Stop
+            if ($owner.ReturnValue -eq 0 -and $owner.User -eq $env:USERNAME) {
+                Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
+            }
+        } catch {}
+    }
     $watcherTemp=$watcherPath+'.tmp'
     Set-Content -LiteralPath $watcherTemp -Value $watch -Encoding UTF8
     Move-Item -LiteralPath $watcherTemp -Destination $watcherPath -Force
