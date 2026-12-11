@@ -1,0 +1,8 @@
+{
+  "Version": "1.2.4",
+  "DeviceId": "00000000-0000-0000-0000-000000000000",
+  "VolumeSerial": "EXAMPLE_VOLUME_SERIAL",
+  "DiskSerial": "EXAMPLE_DISK_SERIAL",
+  "DiskUniqueId": "EXAMPLE_DISK_UNIQUE_ID",
+  "Installed": "2026-01-01T00:00:00.0000000+00:00"
+}
